@@ -556,6 +556,44 @@ export default function RoomMaster() {
     return null;
   };
 
+  // Room box (AC colour, company, plan, balance): ONLY the guest who is in the room now.
+  // Checked-out and shifted-out guests are skipped on every day, also where an older day still says check-in.
+  const findPresentGuest = (roomData) => {
+    const roomNum = String(roomData?.room_number || "");
+    const up = (v) => String(v || "").toUpperCase();
+    const isOut = (v) => /CHECK(ED)?[\s-]*OUT/.test(up(v)) && !up(v).includes("PARTIAL");
+    const stayId = (sl) => String(sl.check_in_id || sl.check_in_details?.id || sl.reservation_details?.check_in_id || "");
+    const gone = new Set();
+    const daysBack = (roomData?.calendar || [])
+      .filter((c) => c?.date && !dayjs(c.date).isAfter(dayjs(), "day"))
+      .sort((a, b) => dayjs(b.date).valueOf() - dayjs(a.date).valueOf());
+    for (const dayEntry of daysBack) {
+      // the latest arrival of the day first
+      const slots = [...(dayEntry.slots || [])].sort((a, b) => String(b.start_time || "").localeCompare(String(a.start_time || "")));
+      const present = [];
+      for (const slot of slots) {
+        const id = stayId(slot);
+        const shifts = slot.check_in_details?.shift_details || slot.shift_details;
+        const nowRoom = String(slot.check_in_details?.room_number || "").split(",").map((x) => x.trim()).filter(Boolean);
+        const left = [slot.status, slot.reservation_details?.status, slot.check_in_details?.status].some(isOut)
+          || (nowRoom.length > 0 && !nowRoom.includes(roomNum))
+          || (nowRoom.length === 0 && Array.isArray(shifts) && shifts.some((sd) => String(sd.from_room || "") === roomNum));
+        if (left) { if (id) gone.add(id); continue; }
+        if (["CHECKIN", "CHECK IN", "OCCUPIED", "INAC", "CHECKEDIN", "CHECKED-IN"].some((x) => up(slot.status).includes(x))) present.push(slot);
+      }
+      for (const slot of present) {
+        const id = stayId(slot);
+        if (id && gone.has(id)) continue;
+        // day level fields may belong to another guest: used only when nobody else has a slot on that day
+        const alone = slots.every((o) => o === slot || (id && stayId(o) === id) || !(o.guest_name || o.reservation_details));
+        const guest = getDayDetails({ ...(alone ? dayEntry : { date: dayEntry.date, status: slot.status }), slots: [slot] });
+        if (guest.primarySlot) return guest;
+        if (id) gone.add(id); // shifted out of this room today
+      }
+    }
+    return null;
+  };
+
   const handleRoomClick = async (event, room) => {
     if (event.shiftKey) return;
     setRoomAnchor(event.currentTarget);
@@ -758,8 +796,8 @@ export default function RoomMaster() {
         <table style={{ borderCollapse: "separate", borderSpacing: 0, width: "100%", minWidth: "1200px", tableLayout: "fixed", borderTop: '1px solid #576478' }}>
           <thead>
             <tr style={{ height: "24px", backgroundColor: "#0E1729" }}>
-              <th style={{ width: "170px", borderBottom: "1px solid #576478", borderRight: "1px solid #576478", borderLeft: "1px solid #576478", padding: 0, position: 'sticky', top: 0, left: 0, zIndex: 120, backgroundColor: "#0E1729" }}>
-                <Button onClick={handleNewBooking} fullWidth sx={{ color: "#4B90FC", fontSize: "11px", fontWeight: "bold", height: "100%", borderRadius: 0, '&:hover': { bgcolor: 'rgba(75, 144, 252, 0.1)' } }}>
+              <th style={{ width: "170px", borderBottom: "1px solid #576478", borderRight: "1px solid #576478", borderLeft: "1px solid #576478", padding: 0, position: 'sticky', top: 0, left: 0, zIndex: 120, backgroundColor: "#14213d", backgroundImage: "linear-gradient(180deg, #14213d 0%, #233f78 100%)" }}>
+                <Button onClick={handleNewBooking} fullWidth sx={{ color: "#7fb4ff", fontSize: "11px", fontWeight: "bold", height: "100%", borderRadius: 0, '&:hover': { bgcolor: 'rgba(75, 144, 252, 0.1)' } }}>
                   NEW BOOKING
                 </Button>
               </th>
@@ -768,8 +806,8 @@ export default function RoomMaster() {
                 const isSelected = day.isSame(dayjs(currentDate).add(1, "day"), "day");
                 const label = isSelected ? (isToday ? "TODAY" : day.format("D ddd").toUpperCase()) : day.format("D ddd");
                 return (
-                  <th key={idx} style={{ borderBottom: "1px solid #576478", borderRight: "1px solid #576478", color: "#fff", fontSize: "10px", backgroundColor: "#0E1729", padding: "2px", position: 'sticky', top: 0, zIndex: 110, width: "calc((100% - 160px) / 7)" }}>
-                    <Box sx={{ borderBottom: isSelected ? "2px solid #fff" : "none", display: 'inline-block', pb: 0.1, color: isSelected ? "#fff" : "#8faac8", fontWeight: isSelected ? "bold" : "normal" }}>
+                  <th key={idx} style={{ borderBottom: "1px solid #576478", borderRight: "1px solid #576478", color: "#fff", fontSize: "12px", backgroundColor: "#14213d", backgroundImage: "linear-gradient(180deg, #14213d 0%, #233f78 100%)", padding: "2px", position: 'sticky', top: 0, zIndex: 110, width: "calc((100% - 160px) / 7)" }}>
+                    <Box sx={{ borderBottom: isSelected ? "2px solid #fff" : "none", display: 'inline-block', pb: 0.1, color: "#fff", fontWeight: "bold" }}>
                       {label}
                     </Box>
                     {/* past days: no clock (only today and later can be booked) */}
@@ -805,6 +843,7 @@ export default function RoomMaster() {
                 const todayStatus = (todayData.status || "").toUpperCase();
                 const isTodayActive = ["CHECKIN", "OCCUPIED", "INAC", "CHECKEDIN", "CHECKED-IN", "CHECKINAC", "CHECK IN"].some(s => todayStatus.includes(s)) && todayStatus !== "CHECKED-OUT";
                 const roomHasActiveOldCheckin = !isTodayActive && !!oldActiveData;
+                const presentGuest = isTodayActive || roomHasActiveOldCheckin ? findPresentGuest(todayRoom) : null;
                 let currentStatus = (todayData.status || "").toUpperCase().trim();
                 // If room has active check-in from old dates, override status to OCCUPIED
                 if (roomHasActiveOldCheckin && (currentStatus === "AVAILABLE" || currentStatus === "NOTREADY" || currentStatus === "VACANT" || currentStatus === "")) {
@@ -889,18 +928,13 @@ export default function RoomMaster() {
                           <Box sx={{ width: "36px", height: "100%", display: "flex", justifyContent: "center", alignItems: "center", bgcolor: '#0E1729',
                             // occupied room: AC / NON AC colour from Masters (by the stay's room type), else the usual grey
                             borderRight: `2px solid ${(() => {
-                              const s = (todayData.status || "").toUpperCase();
-                              const active = ["CHECKIN", "OCCUPIED", "INAC", "CHECKEDIN", "CHECKED-IN", "CHECKINAC", "CHECK IN"].some(x => s.includes(x)) && s !== "CHECKED-OUT";
-                              const d = active ? todayData : (roomHasActiveOldCheckin ? oldActiveData : null);
-                              if (!d) return "#576478";
-                              const p = d.primarySlot || {};
-                              // the occupying stay's slots (check-in first)
-                              const inSlots = (d.slots || []).filter((sl) => ["CHECKIN", "CHECK IN", "OCCUPIED", "INAC", "CHECKED-IN"]
-                                .some((x) => String(sl.status || "").toUpperCase().includes(x)));
-                              const text = [p.check_in_details?.booking_type, d.check_in_details?.booking_type,
-                                ...inSlots.flatMap((sl) => [sl.check_in_details?.booking_type, sl.booking_type]),
-                                p.booking_type, p.reservation_details?.booking_type, d.booking_type, d.reservation_details?.booking_type]
-                                .map((t) => String(t || "").toUpperCase().replace(/\s+/g, " ")).join(" | ");
+                              if (!presentGuest) return "#576478";
+                              const p = presentGuest.primarySlot;
+                              // the first type that says AC / NON AC decides: the check-in, then the booking
+                              const text = [p.check_in_details?.booking_type, p.booking_type, p.reservation_details?.booking_type,
+                                presentGuest.booking_type]
+                                .map((t) => String(t || "").toUpperCase().replace(/\s+/g, " "))
+                                .find((t) => /(^|[^A-Z])(NON[\s-]?)?AC([^A-Z]|$)/.test(t)) || "";
                               // colours come from Masters -> Room Status Icons rows "AC" and "NONAC" (or "NON AC")
                               const icon = (...names) => names.map((n) => statusMap[n]?.color).find(Boolean);
                               if (/(^|[^A-Z])NON[\s-]?AC([^A-Z]|$)/.test(text)) return icon("NONAC", "NON AC", "NON-AC") || "#576478";
@@ -911,10 +945,7 @@ export default function RoomMaster() {
                           </Box>
                           <Box sx={{ flex: 1, display: "flex", flexDirection: 'column', justifyContent: "center", px: 1, pb: 0.1, gap: 0.5, background: 'linear-gradient(to bottom, #21757A, #0E203F)', height: '100%' }}>
                             {(() => {
-                              const status = (todayData.status || "").toUpperCase();
-                              const isActiveGuest = ["CHECKIN", "OCCUPIED", "INAC", "CHECKEDIN", "CHECKED-IN", "CHECKINAC", "CHECK IN"].some(s => status.includes(s)) && status !== "CHECKED-OUT";
-                              // Use old active check-in data if today doesn't show active guest
-                              const displayData = isActiveGuest ? todayData : (roomHasActiveOldCheckin ? oldActiveData : null);
+                              const displayData = presentGuest;
                               if (!displayData) return null;
                               return (
                                 <>

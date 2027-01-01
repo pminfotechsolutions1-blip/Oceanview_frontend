@@ -1,4 +1,4 @@
-export const BASE_URL = "https://api.hotelmarinagrand.in/";
+export const BASE_URL = "https://api.hoteloceanviewvizag.in/";
 //export const BASE_URL = "https://hotel.pminfotechsolutions.in/";
 
 //export const BASE_URL = "http://localhost:8080/";

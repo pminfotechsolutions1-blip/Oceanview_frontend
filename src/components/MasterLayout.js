@@ -198,6 +198,9 @@ export default function MasterLayout() {
     Maintenance: 0,
     Block: 0
   });
+  // Continue / Check In / Reserved of the header date: same source as the Occupancy Calendar page (null = not loaded)
+  const [dayCounts, setDayCounts] = useState(null);
+  const lastSummaryRequest = useRef(0);
   const [user, setUser] = useState(null);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -267,15 +270,22 @@ export default function MasterLayout() {
   };
 
   const fetchSummary = async (date) => {
-    try {
-      const activeDate = date || currentDate;
-      const res = await api.get(`api/room-master/summary?date=${activeDate}`);
-      if (res?.data?.report) {
-        setSummary(res.data.report);
-      }
-    } catch (e) {
-      console.error("Summary fetch failed", e);
-    }
+    const activeDate = date || currentDate;
+    const requestNo = ++lastSummaryRequest.current; // a slow reply of an older date must not replace the newer one
+    setDayCounts(null);
+    await Promise.all([
+      api.get(`api/room-master/summary?date=${activeDate}`)
+        .then((res) => {
+          if (requestNo === lastSummaryRequest.current && res?.data?.report) setSummary(res.data.report);
+        })
+        .catch((e) => console.error("Summary fetch failed", e)),
+      api.get(`api/reports/occupancy-calendar?date=${activeDate}`, null, true)
+        .then((res) => {
+          if (requestNo !== lastSummaryRequest.current) return;
+          setDayCounts((res?.data?.days || []).find((d) => d.date === activeDate) || null);
+        })
+        .catch((e) => console.error("Occupancy calendar counts fetch failed", e)),
+    ]);
   };
 
   const handleDateChange = (newDateStr) => {
@@ -599,8 +609,8 @@ export default function MasterLayout() {
           </ListItem>
         )}
 
-        {/* EXPORT */}
-        <ListItem disablePadding sx={{ display: { xs: 'block', sm: 'none' } }}>
+        {/* EXPORT: superadmin only */}
+        {isSuperAdmin && <ListItem disablePadding sx={{ display: { xs: 'block', sm: 'none' } }}>
           <ListItemButton
             onClick={() => {
               setMobileOpen(false);
@@ -617,7 +627,7 @@ export default function MasterLayout() {
               }}
             />
           </ListItemButton>
-        </ListItem>
+        </ListItem>}
 
         {/* MOBILE APP: phones only (never shown on the web) */}
         {isMobileNav && (
@@ -829,7 +839,8 @@ export default function MasterLayout() {
               DASH
             </Button>
 
-            <Button
+            {/* superadmin only */}
+            {isSuperAdmin && <Button
               variant="contained"
               onClick={handleExportDatabase}
               sx={{
@@ -846,35 +857,32 @@ export default function MasterLayout() {
               }}
             >
               EXPORT
-            </Button>
+            </Button>}
           </Box>
 
           <Box sx={{ display: 'flex', gap: { md: 1, lg: 3 }, alignItems: "center", fontSize: 12, fontWeight: "400" }}>
-            <Box sx={{ display: { xs: 'none', md: 'flex' }, gap: 1.5, alignItems: 'center' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color: "white" }}>
-                <Box sx={{ width: 8, height: 8, bgcolor: 'red', borderRadius: '50%' }} />
-                {summary.Occupied} OCCUPIED
-              </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color: "white" }}>
-                <Box sx={{ width: 8, height: 8, bgcolor: '#00ff00', borderRadius: '50%' }} />
-                {summary.Available} AVAILABLE
-              </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color: "white" }}>
-                <Box sx={{ width: 8, height: 8, bgcolor: '#00aaff', borderRadius: '50%' }} />
-                {summary.Reserved} RESERVED
-              </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color: "white" }}>
-                <Box sx={{ width: 8, height: 8, bgcolor: 'orange', borderRadius: '50%' }} />
-                {summary.NotReady} NOT READY
-              </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color: "white" }}>
-                <Box sx={{ width: 8, height: 8, bgcolor: '#808080', borderRadius: '50%' }} />
-                {summary.Maintenance} MAINTENANCE
-              </Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, color: "white" }}>
-                <Box sx={{ width: 8, height: 8, bgcolor: '#808080', borderRadius: '50%' }} />
-                {summary.Block} BLOCK
-              </Box>
+            <Box sx={{
+              // six equal columns (as wide as the longest label), every label and number centred
+              display: { xs: 'none', md: 'grid' }, gridTemplateColumns: 'repeat(6, 1fr)', flexShrink: 0, py: '5px',
+              border: '1px solid #2f4778', borderRadius: '4px', background: 'linear-gradient(180deg, #14213d 0%, #233f78 100%)',
+            }}>
+              {[
+                { label: "Continue", value: dayCounts?.continue, color: "#ff8a80" },
+                { label: "Check In", value: dayCounts?.checkin, color: "#ff8a80" },
+                { label: "Reserved", value: dayCounts?.reservation, color: "#8ab4ff" },
+                { label: "Maintenance", value: summary.Maintenance, color: "#b0b8c8" },
+                { label: "Block", value: summary.Block, color: "#b0b8c8" },
+                // available + not ready rooms together
+                { label: "Available", value: Number(summary.Available || 0) + Number(summary.NotReady || 0), color: "#2bff5e" },
+              ].map((c) => (
+                <Box key={c.label} sx={{
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
+                  px: { md: '4px', lg: '8px' }, whiteSpace: 'nowrap', borderRight: '1px solid #3b568c', '&:last-child': { borderRight: 0 },
+                }}>
+                  <Box sx={{ color: '#dbe5f3', fontSize: '11px', lineHeight: '14px' }}>{c.label}</Box>
+                  <Box sx={{ color: c.color, fontSize: '14px', fontWeight: 'bold', lineHeight: '16px' }}>{c.value ?? "-"}</Box>
+                </Box>
+              ))}
             </Box>
             <Box sx={{ color: "#fff", ml: { xs: 0, md: 2 }, opacity: 0.9, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.2 }}>
               <Typography sx={{ fontSize: '10px', color: '#fff', fontWeight: 'bold' }}>USER: {(user?.username || "").toUpperCase()}</Typography>

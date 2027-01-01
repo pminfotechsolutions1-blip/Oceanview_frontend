@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { Button, Box, Typography, CircularProgress, Grid, Modal, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper } from "@mui/material";
+import { Button, Box, Typography, CircularProgress, Modal, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper } from "@mui/material";
 import { loginInitiate } from "../redux/actions/loginAction"; 
 import { useNavigate } from "react-router-dom";
 import API from "../API/API";
@@ -9,17 +9,43 @@ import CloseIcon from '@mui/icons-material/Close';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import dayjs from "dayjs";
+import {
+  FIELD_BG, FIELD_BORDER, FIELD_SHADOW, FIELD_AUTOFILL, FIELD_ICON, LABEL_COLOR, PANEL_BG, PANEL_BORDER, headBar, glassBtn,
+} from "./common/formTheme";
 import { safeNum, getShiftRowValues, getShiftRowRoomNo } from "../utils/shiftRowValues";
 
+// Same look as the Reservation Page (components/common/formTheme.js)
+const LINE = '1px solid #2a5566';
+
 const historyHeadCell = {
-  bgcolor: '#070E1A', color: '#7BA8D5', fontWeight: 'bold', fontSize: '12px',
-  borderBottom: '1px solid #1B3151', borderRight: '1px solid #1B3151', whiteSpace: 'nowrap', py: 1, px: 1,
+  bgcolor: '#0f2133', color: '#b5d3e3', fontWeight: 'bold', fontSize: '12px',
+  borderBottom: LINE, borderRight: LINE, whiteSpace: 'nowrap', py: 1, px: 1,
   '&:last-of-type': { borderRight: 'none' },
 };
 const historyCell = {
-  color: '#fff', fontSize: '12px', borderBottom: '1px solid #1B3151', borderRight: '1px solid #1B3151', py: 0.75, px: 1,
+  color: '#fff', fontSize: '12px', borderBottom: LINE, borderRight: LINE, py: 0.75, px: 1,
   '&:last-of-type': { borderRight: 'none' },
 };
+
+const headTitleSx = { color: '#fff', fontSize: '15px', fontWeight: 500 };
+
+// phone: taller boxes, 16px text (a smaller size makes iPhones zoom in on focus)
+const fieldSx = {
+  width: '100%', minWidth: 0, height: { xs: '42px', sm: '34px' }, boxSizing: 'border-box', px: 1.25, py: 0,
+  background: FIELD_BG, border: FIELD_BORDER, boxShadow: FIELD_SHADOW, borderRadius: 0,
+  color: '#fff', caretColor: '#fff', fontFamily: 'inherit', fontSize: { xs: '16px', sm: '14px' },
+  outline: 'none', transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
+  '&:focus:not([data-locked="true"])': { borderColor: '#3ff0f0', boxShadow: `${FIELD_SHADOW}, 0 0 0 2px rgba(63,240,240,0.18)` },
+  '&:-webkit-autofill, &:-webkit-autofill:hover, &:-webkit-autofill:focus, &:-webkit-autofill:active': {
+    WebkitBoxShadow: `0 0 0 1000px ${FIELD_AUTOFILL} inset !important`,
+    WebkitTextFillColor: '#ffffff !important',
+    caretColor: '#ffffff !important',
+  },
+};
+// login boxes show exactly what is typed (index.css makes every input uppercase)
+const loginFieldSx = { ...fieldSx, textTransform: 'none !important' };
+const labelSx = { color: LABEL_COLOR, fontSize: { xs: '13px', sm: '12px' }, lineHeight: '20px', mb: 0.25, display: 'block' };
+const actionBtn = (c) => ({ ...glassBtn(c), flex: 1, height: { xs: '44px', sm: '36px' }, fontSize: { xs: '15px', sm: '13px' } });
 
 export default function Login() {
   const dispatch = useDispatch();
@@ -187,267 +213,146 @@ export default function Login() {
     })
     .filter((r) => (r.payAmt > 0 && String(r.payMode).trim() !== "") || r.values.rowBalance > 0);
 
+  const showTally = !!tallyData && !continuePreviousShift;
+
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "#0E1729", display: "flex", alignItems: "center", justifyContent: "center", p: { xs: 1, sm: 2 } }}>
-      <Box sx={{ 
-        width: "100%", 
-        maxWidth: 900, 
-        bgcolor: "#03070E", 
-        fontFamily: "sans-serif",
-        border: "1px solid #1B3151",
-        borderRadius: "0px",
-        overflow: "hidden"
-      }}>
+    <Box sx={{
+      minHeight: "100dvh", boxSizing: "border-box", bgcolor: "#0E1729", display: "flex", justifyContent: "center",
+      alignItems: { xs: "flex-start", sm: "center" }, p: { xs: 1, sm: 2 },
+    }}>
+      <Box sx={{ width: "100%", maxWidth: { xs: 480, md: 860 }, bgcolor: PANEL_BG, border: PANEL_BORDER, color: "#e0e6f0", overflow: "hidden" }}>
         {/* Header */}
-        <Box sx={{ bgcolor: "#203759", py: 1.5, px: 2, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <Typography sx={{ color: "#8AAADE", fontWeight: "bold" }}>
-            LOGIN PAGE
-          </Typography>
-          <Typography sx={{ color: "#8AAADE", fontWeight: "bold", fontSize: { xs: "13px", sm: "15px" } }}>
+        <Box sx={{ ...headBar, py: { xs: 1, sm: 0.75 }, px: 2, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1 }}>
+          <Typography sx={headTitleSx}>Login Page</Typography>
+          <Typography sx={{ color: "#fff", fontSize: "13px", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
             {now.format("DD-MM-YYYY")}&nbsp;&nbsp;{now.format("hh:mm A")}
           </Typography>
         </Box>
 
-        <Grid container>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 1fr) minmax(0, 1fr)" } }}>
           {/* Left Side (Login Info) */}
-          <Grid item xs={12} md={5}>
-
-            <Box component="form" onSubmit={handleSubmit} autoComplete="off" sx={{ p: { xs: 2.5, sm: 4 }, height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-              
-              {hotelData && (
-                <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", mb: 4, mt: -1 }}>
-                  <Typography sx={{ color: "#fff", fontSize: "20px", fontWeight: "bold", textAlign: "center", letterSpacing: "1px", textTransform: "uppercase" }}>
-                    {hotelData.name}
-                  </Typography>
-                  <Box sx={{ width: "60px", height: "3px", bgcolor: "#4B90FC", mt: 1, borderRadius: "2px" }} />
-                </Box>
-              )}
-
-              <Box sx={{ display: "flex", alignItems: "center", mb: 3 }}>
-                <Typography sx={{ color: "#7BA8D5", width: { xs: 80, sm: 90 }, flexShrink: 0, fontWeight: "bold", fontSize: { xs: "13px", sm: "14px" } }}>User Name</Typography>
-                <Box 
-                  component="input"
-                  required
-                  // no browser suggestions / saved logins: the field stays read-only until it is clicked
-                  name="hms-login-user"
-                  autoComplete="off"
-                  readOnly={!userFocused}
-                  onFocus={() => setUserFocused(true)}
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  sx={{
-                    // show exactly what is typed (index.css makes every input uppercase)
-                    textTransform: "none !important",
-                    flex: 1,
-                    bgcolor: "#070E1A", 
-                    border: "1px solid #1B3151", 
-                    color: "#fff", 
-                    p: 1, 
-                    outline: "none",
-                    fontSize: "14px",
-                    height: "35px",
-                    boxSizing: "border-box",
-                    caretColor: "#fff",
-                    "&:-webkit-autofill, &:-webkit-autofill:hover, &:-webkit-autofill:focus, &:-webkit-autofill:active": {
-                      WebkitBoxShadow: "0 0 0 1000px #070E1A inset !important",
-                      WebkitTextFillColor: "#ffffff !important",
-                      caretColor: "#ffffff !important",
-                      transition: "background-color 5000s ease-in-out 0s",
-                    }
-                  }}
-                />
+          <Box component="form" onSubmit={handleSubmit} autoComplete="off"
+            sx={{
+              p: { xs: 2, sm: 3 }, display: "flex", flexDirection: "column", justifyContent: "center",
+              // desktop: narrower boxes / buttons, centred in the panel (phone stays full width)
+              "& > *": { width: "100%", maxWidth: { md: 280 }, mx: "auto", boxSizing: "border-box" },
+            }}>
+            {hotelData && (
+              <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", mb: { xs: 2, sm: 3 } }}>
+                <Typography component="h1" sx={{ color: "#fff", fontSize: { xs: "20px", sm: "22px" }, fontWeight: 600, textAlign: "center", letterSpacing: "1px", textTransform: "uppercase" }}>
+                  {hotelData.name}
+                </Typography>
+                <Box sx={{ width: "60px", height: "2px", bgcolor: "#3ff0f0", mt: 0.75 }} />
               </Box>
+            )}
 
-              <Box sx={{ display: "flex", alignItems: "center", mb: 4 }}>
-                <Typography sx={{ color: "#7BA8D5", width: { xs: 80, sm: 90 }, flexShrink: 0, fontWeight: "bold", fontSize: { xs: "13px", sm: "14px" } }}>Password</Typography>
-                <Box sx={{ flex: 1, position: "relative", display: "flex" }}>
+            <Box sx={{ mb: 1.5 }}>
+              <Typography component="label" htmlFor="hms-login-user" sx={labelSx}>User Name</Typography>
+              <Box
+                component="input"
+                required
+                // no browser suggestions / saved logins: the field stays read-only until it is clicked
+                id="hms-login-user"
+                name="hms-login-user"
+                autoComplete="off"
+                autoCapitalize="none"
+                readOnly={!userFocused}
+                onFocus={() => setUserFocused(true)}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                sx={loginFieldSx}
+              />
+            </Box>
+
+            <Box sx={{ mb: 2.5 }}>
+              <Typography component="label" htmlFor="hms-login-pass" sx={labelSx}>Password</Typography>
+              <Box sx={{ position: "relative" }}>
                 <Box
                   component="input"
                   required
                   type={showPassword ? "text" : "password"}
+                  id="hms-login-pass"
                   name="hms-login-pass"
                   autoComplete="new-password"
+                  autoCapitalize="none"
                   readOnly={!passFocused}
                   onFocus={() => setPassFocused(true)}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  sx={{
-                    textTransform: "none !important",
-                    flex: 1,
-                    width: "100%",
-                    pr: "36px !important",
-                    bgcolor: "#070E1A", 
-                    border: "1px solid #1B3151", 
-                    color: "#fff", 
-                    p: 1, 
-                    outline: "none",
-                    fontSize: "14px",
-                    height: "35px",
-                    boxSizing: "border-box",
-                    caretColor: "#fff",
-                    "&:-webkit-autofill, &:-webkit-autofill:hover, &:-webkit-autofill:focus, &:-webkit-autofill:active": {
-                      WebkitBoxShadow: "0 0 0 1000px #070E1A inset !important",
-                      WebkitTextFillColor: "#ffffff !important",
-                      caretColor: "#ffffff !important",
-                      transition: "background-color 5000s ease-in-out 0s",
-                    }
-                  }}
+                  sx={{ ...loginFieldSx, pr: "44px" }}
                 />
                 {/* eye: show / hide the password */}
                 <Box
-                  component="span"
+                  component="button"
+                  type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setShowPassword((v) => !v)}
                   title={showPassword ? "Hide password" : "Show password"}
-                  sx={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", display: "flex", cursor: "pointer", color: "#7BA8D5", "&:hover": { color: "#fff" } }}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  sx={{
+                    position: "absolute", right: 0, top: 0, bottom: 0, width: 42, p: 0, border: 0, background: "none",
+                    display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: FIELD_ICON,
+                    "&:hover": { color: "#fff" }, "&:focus-visible": { outline: "2px solid #3ff0f0", outlineOffset: "-3px" },
+                  }}
                 >
                   {showPassword ? <VisibilityOffIcon sx={{ fontSize: 20 }} /> : <VisibilityIcon sx={{ fontSize: 20 }} />}
                 </Box>
-                </Box>
               </Box>
-
-              <Box sx={{ display: "flex", gap: 2, pl: { xs: 0, sm: "90px" }, width: "100%", boxSizing: "border-box" }}>
-                <Button 
-                  onClick={handleExit}
-                  sx={{ 
-                    bgcolor: "red", 
-                    color: "white", 
-                    flex: 1, 
-                    height: "36px",
-                    fontWeight: "bold",
-                    textTransform: "none",
-                    borderRadius: 0,
-                    "&:hover": { bgcolor: "darkred" } 
-                  }}
-                >
-                  Exit
-                </Button>
-                <Button 
-                  type="submit"
-                  disabled={loading}
-                  sx={{ 
-                    bgcolor: "#00B050", 
-                    color: "white", 
-                    flex: 1,
-                    height: "36px",
-                    fontWeight: "bold",
-                    textTransform: "none",
-                    borderRadius: 0,
-                    "&:hover": { bgcolor: "#008a3d" } 
-                  }}
-                >
-                  {loading ? <CircularProgress size={24} color="inherit" /> : "Login"}
-                </Button>
-              </Box>
-
-              {error && (
-                <Typography color="error" sx={{ mt: 2, pl: { xs: 0, sm: "90px" } }}>
-                  {error}
-                </Typography>
-              )}
-              {isLoggedIn && (
-                <Typography color="#00B050" sx={{ mt: 2, pl: { xs: 0, sm: "90px" } }}>
-                  Logged in successfully ✅
-                </Typography>
-              )}
             </Box>
-          </Grid>
+
+            <Box sx={{ display: "flex", gap: 1 }}>
+              <Button onClick={handleExit} sx={actionBtn("#ff0000")}>Exit</Button>
+              <Button type="submit" disabled={loading} sx={actionBtn("#00be0d")}>
+                {loading ? <CircularProgress size={18} color="inherit" /> : "Login"}
+              </Button>
+            </Box>
+
+            {error && (
+              <Typography role="alert" sx={{ mt: 1.5, px: 1.25, py: 0.75, fontSize: "13px", color: "#ff9b9b", bgcolor: "rgba(255,107,107,0.1)", border: "1px solid rgba(255,107,107,0.35)" }}>
+                {error}
+              </Typography>
+            )}
+            {isLoggedIn && (
+              <Typography sx={{ mt: 1.5, fontSize: "13px", color: "#4ade80" }}>
+                Logged in successfully ✅
+              </Typography>
+            )}
+          </Box>
 
           {/* Right Side (Tally / Info Panel) */}
-          <Grid item xs={12} md={7} sx={{ borderLeft: { md: "1px solid #1B3151" }, borderTop: { xs: "1px solid #1B3151", md: "none" } }}>
-            <Box sx={{ p: { xs: 2, sm: 3 }, height: "100%" }}>
-              {tallyData && !continuePreviousShift ? (
-                <>
-                  <Typography sx={{ color: "#CF8630", textAlign: { xs: "center", sm: "right" }, mb: 3, fontWeight: "bold", fontSize: { xs: "13px", sm: "14px" } }}>
-                    Shift Closing User Name : {tallyData.previous_user} 
-                    <span 
-                      onClick={() => setIsHistoryModalOpen(true)} 
-                      style={{ marginLeft: '8px', color: '#4B90FC', cursor: 'pointer', textDecoration: 'underline' }}
-                    >
-                      History
-                    </span>
+          <Box sx={{ p: { xs: 2, sm: 3 }, borderLeft: { md: LINE }, borderTop: { xs: LINE, md: "none" } }}>
+            {showTally ? (
+              <>
+                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1, mb: 1.5 }}>
+                  <Typography sx={{ color: "#ffb454", fontSize: "13px", fontWeight: 600, minWidth: 0, overflowWrap: "anywhere" }}>
+                    Shift Closing User Name : {tallyData.previous_user}
                   </Typography>
-
-                  <Box sx={{ display: "flex", flexDirection: "column", alignItems: { xs: "center", sm: "flex-end" } }}>
-                    <TallyRow 
-                      label="CASH" 
-                      expected={tallyData.expected_cash} 
-                      actual={actualCash} 
-                      setActual={setActualCash} 
-                      expectedColor="#fff" 
-                      readonly={showAdminMode}
-                    />
-                    <TallyRow 
-                      label="UPI" 
-                      expected={tallyData.expected_upi} 
-                      actual={actualUpi} 
-                      setActual={setActualUpi} 
-                      expectedColor="#fff" 
-                      readonly={showAdminMode}
-                    />
-                    <TallyRow 
-                      label="CARD" 
-                      expected={tallyData.expected_card} 
-                      actual={actualCard} 
-                      setActual={setActualCard} 
-                      expectedColor="#fff" 
-                      readonly={showAdminMode}
-                    />
-                    <TallyRow 
-                      label="BANK" 
-                      expected={tallyData.expected_bank || 0} 
-                      actual={tallyData.expected_bank || 0}
-                      readonly
-                      expectedColor="#689C40"
-                      actualColor="#689C40"
-                    />
-                    <TallyRow 
-                      label="CHEQUE" 
-                      expected={tallyData.expected_cheque || 0} 
-                      actual={tallyData.expected_cheque || 0}
-                      readonly
-                      expectedColor="#689C40"
-                      actualColor="#689C40"
-                    />
-                    <TallyRow 
-                      label="CREDIT" 
-                      expected={tallyData.expected_credit || 0} 
-                      actual={tallyData.expected_credit || 0}
-                      readonly
-                      expectedColor="#689C40"
-                      actualColor="#689C40"
-                    />
-                    <TallyRow 
-                      label="BALANCE" 
-                      expected={tallyData.expected_balance || 0} 
-                      actual={actualBalance} 
-                      setActual={setActualBalance} 
-                      expectedColor="red" 
-                      readonly={showAdminMode}
-                    />
-                    <TallyRow 
-                      label="REFUND" 
-                      expected={tallyData.expected_refund || 0} 
-                      actual={tallyData.expected_refund || 0}
-                      readonly
-                      expectedColor="#689C40"
-                      actualColor="#689C40"
-                    />
-                  </Box>
-                </>
-              ) : (
-                <Box sx={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", p: 4, minHeight: 350 }}>
-                  <Typography sx={{ color: "#7BA8D5", fontWeight: "bold", fontSize: "16px", mb: 1 }}>
-                    {hotelData?.name || "HOTEL MANAGEMENT"}
-                  </Typography>
-                  <Typography sx={{ color: "#8AAADE", fontSize: "13px", textAlign: "center" }}>
-                    {showAdminMode ? "Admin Direct Login Mode" : "No Pending Shift Tally Required"}
-                  </Typography>
+                  <Button onClick={() => setIsHistoryModalOpen(true)} sx={{ ...glassBtn("#0eceff"), height: { xs: "36px", sm: "30px" }, flexShrink: 0 }}>
+                    History
+                  </Button>
                 </Box>
-              )}
-            </Box>
-          </Grid>
-        </Grid>
+
+                <TallyRow label="CASH" expected={tallyData.expected_cash} actual={actualCash} setActual={setActualCash} readonly={showAdminMode} />
+                <TallyRow label="UPI" expected={tallyData.expected_upi} actual={actualUpi} setActual={setActualUpi} readonly={showAdminMode} />
+                <TallyRow label="CARD" expected={tallyData.expected_card} actual={actualCard} setActual={setActualCard} readonly={showAdminMode} />
+                <TallyRow label="BANK" expected={tallyData.expected_bank || 0} actual={tallyData.expected_bank || 0} expectedColor="#7fd15a" readonly />
+                <TallyRow label="CHEQUE" expected={tallyData.expected_cheque || 0} actual={tallyData.expected_cheque || 0} expectedColor="#7fd15a" readonly />
+                <TallyRow label="CREDIT" expected={tallyData.expected_credit || 0} actual={tallyData.expected_credit || 0} expectedColor="#7fd15a" readonly />
+                <TallyRow label="BALANCE" expected={tallyData.expected_balance || 0} actual={actualBalance} setActual={setActualBalance} expectedColor="#ff6262" readonly={showAdminMode} />
+                <TallyRow label="REFUND" expected={tallyData.expected_refund || 0} actual={tallyData.expected_refund || 0} expectedColor="#7fd15a" readonly />
+              </>
+            ) : (
+              <Box sx={{ height: "100%", minHeight: { xs: 0, md: 280 }, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+                <Typography sx={{ color: "#b5d3e3", fontWeight: 600, fontSize: "15px", mb: 0.5, display: { xs: "none", md: "block" } }}>
+                  {hotelData?.name || "HOTEL MANAGEMENT"}
+                </Typography>
+                <Typography sx={{ color: LABEL_COLOR, fontSize: "13px" }}>
+                  {showAdminMode ? "Admin Direct Login Mode" : "No Pending Shift Tally Required"}
+                </Typography>
+              </Box>
+            )}
+          </Box>
+        </Box>
       </Box>
 
       {/* History Modal */}
@@ -458,20 +363,20 @@ export default function Login() {
       >
         <Box sx={{
           width: '100%', maxWidth: 1100, maxHeight: '90vh', display: 'flex', flexDirection: 'column',
-          bgcolor: '#0e1729', border: '1px solid #1B3151', borderRadius: '0px', outline: 'none', overflow: 'hidden'
+          bgcolor: PANEL_BG, border: PANEL_BORDER, borderRadius: 0, outline: 'none', overflow: 'hidden'
         }}>
-          <Box sx={{ bgcolor: '#203759', py: 1.5, px: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-            <Typography sx={{ color: '#8AAADE', fontWeight: 'bold' }}>
+          <Box sx={{ ...headBar, py: 1, px: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+            <Typography sx={headTitleSx}>
               SHIFT HISTORY{tallyData?.previous_user ? ` : ${tallyData.previous_user}` : ''}
             </Typography>
-            <CloseIcon onClick={() => setIsHistoryModalOpen(false)} sx={{ color: '#8AAADE', cursor: 'pointer', '&:hover': { color: '#fff' } }} />
+            <CloseIcon onClick={() => setIsHistoryModalOpen(false)} sx={{ color: '#fff', cursor: 'pointer' }} />
           </Box>
           {/* Only the table scrolls; the header bar stays on top */}
           <TableContainer component={Paper} sx={{
             flex: 1, minHeight: 0, overflow: 'auto', bgcolor: 'transparent', boxShadow: 'none', borderRadius: 0,
             '&::-webkit-scrollbar': { height: '8px', width: '8px' },
-            '&::-webkit-scrollbar-track': { bgcolor: '#070E1A' },
-            '&::-webkit-scrollbar-thumb': { bgcolor: '#1B3151', borderRadius: '4px' },
+            '&::-webkit-scrollbar-track': { bgcolor: '#081627' },
+            '&::-webkit-scrollbar-thumb': { bgcolor: '#2c6f8e' },
           }}>
             <Table size="small" stickyHeader sx={{ minWidth: 900 }}>
               <TableHead>
@@ -492,7 +397,7 @@ export default function Login() {
                       ? `Refund (${(tx.pay_mode || tx.old_pay_mode || tx.bank || 'CASH').toUpperCase()})`
                       : (tx.payment_type || tx.status || '');
                     return (
-                      <TableRow key={tx.unique_key || tx.id || idx} sx={{ '&:hover': { bgcolor: 'rgba(27, 49, 81, 0.3)' } }}>
+                      <TableRow key={tx.unique_key || tx.id || idx} sx={{ '&:hover': { bgcolor: 'rgba(44, 111, 142, 0.2)' } }}>
                         <TableCell align="center" sx={historyCell}>{getShiftRowRoomNo(tx, values)}</TableCell>
                         <TableCell sx={historyCell}>{tx.company_name || ''}</TableCell>
                         <TableCell sx={historyCell}>
@@ -512,7 +417,7 @@ export default function Login() {
                     );
                   })
                 ) : (
-                  <TableRow><TableCell colSpan={9} align="center" sx={{ color: '#7BA8D5', py: 4, borderBottom: 'none' }}>No records with amounts</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={9} align="center" sx={{ color: LABEL_COLOR, py: 4, borderBottom: 'none' }}>No records with amounts</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>
@@ -523,37 +428,22 @@ export default function Login() {
   );
 }
 
-const TallyRow = ({ label, expected, actual, setActual, expectedColor = "white", actualColor = "white", readonly = false }) => (
-  <Box sx={{ display: "flex", alignItems: "center", mb: 2, width: "100%", justifyContent: { xs: "center", sm: "flex-end" } }}>
-    <Typography sx={{ width: { xs: 65, sm: 80 }, color: "#7BA8D5", fontWeight: "bold", textAlign: "right", mr: { xs: 1, sm: 2 }, fontSize: { xs: "12px", sm: "14px" }, flexShrink: 0 }}>
-      {label}
-    </Typography>
-    <Box sx={{ 
-      width: { xs: 95, sm: 120 }, 
-      bgcolor: "#070E1A", 
-      border: "1px solid #1B3151", 
-      px: 1, py: 0.5, mr: { xs: 1, sm: 2 }, color: expectedColor,
-      display: "flex", alignItems: "center", minHeight: "35px", height: "35px",
-      fontSize: { xs: "13px", sm: "14px" }, boxSizing: "border-box", flexShrink: 0
-    }}>
+// label | expected amount | amount typed by the user (locked rows repeat the expected amount)
+const TallyRow = ({ label, expected, actual, setActual, expectedColor = "#fff", readonly = false }) => (
+  <Box sx={{ display: "grid", gridTemplateColumns: "68px minmax(0, 1fr) minmax(0, 1fr)", columnGap: 1, alignItems: "center", mb: 1 }}>
+    <Typography sx={{ color: LABEL_COLOR, fontSize: { xs: "13px", sm: "12px" } }}>{label}</Typography>
+    <Box sx={{ ...fieldSx, color: expectedColor, display: "flex", alignItems: "center", fontVariantNumeric: "tabular-nums" }}>
       {expected !== undefined && expected !== null ? Number(expected).toLocaleString() : ""}
     </Box>
-    <Box 
+    <Box
       component="input"
+      aria-label={`${label} actual amount`}
+      inputMode="decimal"
       readOnly={readonly}
+      data-locked={readonly}
       value={readonly ? (actual !== undefined && actual !== null ? Number(actual).toLocaleString() : "") : actual}
       onChange={(e) => setActual && setActual(e.target.value)}
-      sx={{ 
-        width: { xs: 95, sm: 120 }, bgcolor: "#070E1A", border: "1px solid #1B3151", color: actualColor, px: 1, py: 0.5,
-        outline: "none", minHeight: "35px", height: "35px", fontFamily: "inherit", fontSize: { xs: "13px", sm: "14px" },
-        caretColor: actualColor, boxSizing: "border-box", flexShrink: 0,
-        "&:-webkit-autofill, &:-webkit-autofill:hover, &:-webkit-autofill:focus, &:-webkit-autofill:active": {
-          WebkitBoxShadow: "0 0 0 1000px #070E1A inset !important",
-          WebkitTextFillColor: `${actualColor} !important`,
-          caretColor: `${actualColor} !important`,
-          transition: "background-color 5000s ease-in-out 0s",
-        }
-      }}
+      sx={{ ...fieldSx, fontVariantNumeric: "tabular-nums", '&[data-locked="true"]': { opacity: 0.7 } }}
     />
   </Box>
 );

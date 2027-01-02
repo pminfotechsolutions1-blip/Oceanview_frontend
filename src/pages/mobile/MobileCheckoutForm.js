@@ -222,7 +222,9 @@ export default function MobileCheckoutForm({
     return formData.pay_mode || "";
   })();
 
-  const Field = ({ title, value, onHistory, color }) => (
+  // field / timeBoxes are called as functions, not used as <Field> / <TimeBoxes>: a component made inside this page is
+  // new on every render, so React threw the boxes away and built them again after every dropdown choice
+  const field = ({ title, value, onHistory, color }) => (
     <Box sx={{ mb: `${16 + b}px` }}>
       <Box sx={labelRow}>
         <Typography sx={{ ...label, mb: 0 }}>{title}</Typography>
@@ -235,7 +237,7 @@ export default function MobileCheckoutForm({
 
   const timeColon = { color: '#ffffff', fontSize: '14px', fontWeight: 'bold', lineHeight: 1, mx: '-1px' };
 
-  const TimeBoxes = ({ t, editable }) => (
+  const timeBoxes = ({ t, editable }) => (
     <Box sx={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
       {editable ? (
         <>
@@ -305,9 +307,9 @@ export default function MobileCheckoutForm({
         {/* Amount cards */}
         <Box sx={{ display: 'flex', gap: 1.5, mb: 1 }}>
           <Box sx={{ ...card, flex: 1, px: 1.5, pt: 1.5, pb: 1.5 }}>
-            <Field title="Total Gross" value={money(formData.total_gross)} />
-            <Field title="Advance" value={money(formData.advance_amt)} onHistory={() => setHistoryOpen(true)} />
-            <Field title="Balance" value={balanceValue} color="#ffba00" />
+            {field({ title: "Total Gross", value: money(formData.total_gross) })}
+            {field({ title: "Advance", value: money(formData.advance_amt), onHistory: () => setHistoryOpen(true) })}
+            {field({ title: "Balance", value: balanceValue, color: "#ffba00" })}
             <Box sx={{ mb: `${16 + b}px` }}>
               <Box sx={labelRow}><Typography sx={{ ...label, mb: 0 }}>Payment Mode</Typography></Box>
               <Select
@@ -342,10 +344,10 @@ export default function MobileCheckoutForm({
           </Box>
 
           <Box sx={{ ...card, flex: 1, px: 1.5, pt: 1.5, pb: 1.5 }}>
-            <Field title="Beverages" value={money(bevPendingTotal)} onHistory={openBevHistory} />
-            <Field title="Additional" value={money(formData.total_service_charges)} />
-            <Field title="Total Payment" value={money(formData.total_service_paid)} onHistory={handleOpenServiceHistory} />
-            <Field title="Balance Amount" value={money(formData.total_service_balance)} color="#ffba00" />
+            {field({ title: "Beverages", value: money(bevPendingTotal), onHistory: openBevHistory })}
+            {field({ title: "Additional", value: money(formData.total_service_charges) })}
+            {field({ title: "Total Payment", value: money(formData.total_service_paid), onHistory: handleOpenServiceHistory })}
+            {field({ title: "Balance Amount", value: money(formData.total_service_balance), color: "#ffba00" })}
             {!isUser && (
               <Box sx={{ display: 'flex', justifyContent: 'center' }}>
                 <Button onClick={openSettlementModal} sx={{ ...settleBtn, width: '72%' }}>Settlement</Button>
@@ -397,7 +399,7 @@ export default function MobileCheckoutForm({
                   </Typography>
                 )}
               </Box>
-              <TimeBoxes t={inT} editable={false} />
+              {timeBoxes({ t: inT, editable: false })}
             </Box>
           </Box>
 
@@ -416,7 +418,7 @@ export default function MobileCheckoutForm({
                   <Typography sx={{ fontSize: '9px', color: '#ffeb3b', mb: '4px' }}>{formatTime12h(fetchedCheckinTime)}</Typography>
                 )}
               </Box>
-              <TimeBoxes t={outT} editable={!isUser} />
+              {timeBoxes({ t: outT, editable: !isUser })}
             </Box>
           </Box>
 

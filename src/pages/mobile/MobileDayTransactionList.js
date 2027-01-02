@@ -6,14 +6,18 @@ import API from "../../API/API";
 import { colorBtn } from "./mobileButton";
 import { getImageUrl } from "../../utils/getImageUrl";
 import { whatsappReceipt, receiptPreviewHtml, downloadReceiptPdf } from "./mobileReceipt";
+import { fInp, fRo, dlgPaper, dlgHead, Row, isRefundRow, refundIdOf, MobileTxnChooser, MobileVoucher, MobileNewReceipt } from "./MobileTxnPopups";
 import { appConfirm } from "../../components/common/ConfirmDialog";
 
 const api = new API();
 
 // Mobile "Day Amount Transaction" list (Mobile App menu, phones only).
 // Same rows as the web Day Amount Transactions page (api/day-amount-transactions?date=) with the
-// same edit: tap a row to select, tap again to open the edit form.
-//  - normal rows: new receipt amount / mode / payment type / tariff by / time / account (PUT), delete
+// same options: tap a row to select, tap again to open them (the web double click).
+//  - normal rows: Transactions Edit Page | Vocher (refund) | Receipt | Print
+//  - REFUND rows: their own voucher (update / delete)
+//  - user role: the receipt only; admin role: blocked when Masters > Admin Access says so
+//  - edit form: new receipt amount / mode / payment type / tariff by / time / account (PUT), delete
 //  - beverages rows (STK-): pay mode and UPI account only (stock-sales/{id}/pay-mode)
 //  - No Show credit rows (NS-): not editable here (same as web)
 const MODES = ["cash", "upi", "card", "credit", "bank", "cheque"];
@@ -23,11 +27,14 @@ const SUM_ROWS = [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"], ["credit",
 const REFUND_FILTER = "__REFUND__";
 const rnd = (v) => Math.round(parseFloat(v || 0) || 0).toLocaleString("en-IN");
 const num = (v) => (parseFloat(v || 0) || 0).toFixed(2);
+const isBevRow = (r) => String(r?.id || "").startsWith("STK-");
+const isServiceRow = (r) => !!r?.guest_additional_service_id || up(r?.adv_type) === "EXTRA";
 const up = (s) => String(s || "").trim().toUpperCase();
 
 const COLS = [
   ["Booking ID", (r) => r.booking_id || "-", "left"],
-  ["Room No", (r) => r.room_number],
+  ["Room Shift", (r) => r.shifted_from || "-"],
+  ["Room No", (r) => (up(r.payment_type).includes("RESERVATION") ? "-" : r.room_number)],
   ["Guest Name", (r) => r.check_in_guest_name || r.guest_name, "left"],
   ["Payment Type", (r) => r.payment_type || r.adv_type, "left"],
   ["Cash", (r) => num(r.cash), "right"],
@@ -42,11 +49,8 @@ const COLS = [
   ["Date", (r) => (r.date ? dayjs(String(r.date).slice(0, 10)).format("DD-MM-YYYY") : "")],
   ["Time", (r) => (r.time ? dayjs(`2024-01-01T${r.time}`).format("hh:mm A") : "")],
   ["User", (r) => r.tariff_by || r.user_name],
+  ["Receipt No", (r) => r.receipt_no || "-", "left"],
 ];
-
-// label + field (outside the page component so inputs keep focus while typing)
-const lbl = { color: '#8faac8', fontSize: '12px', mb: '3px' };
-const Row = ({ label, children }) => (<Box sx={{ mb: 1.2 }}><Typography sx={lbl}>{label}</Typography>{children}</Box>);
 
 export default function MobileDayTransactionList() {
   const [date, setDate] = useState(dayjs().format("YYYY-MM-DD"));
@@ -64,6 +68,7 @@ export default function MobileDayTransactionList() {
   const [to, setTo] = useState(dayjs().endOf("month").format("YYYY-MM-DD"));
   const [rangeOn, setRangeOn] = useState(false); // list shows the from - to range
   const [filter, setFilter] = useState(null);
+  const [kind, setKind] = useState("");          // "" = all | bev | service (same list as web)
   const [showSum, setShowSum] = useState(false); // PERIOD table: only after DETAILS is tapped
 
   const [users, setUsers] = useState([]);
@@ -71,16 +76,29 @@ export default function MobileDayTransactionList() {
   const [payModes, setPayModes] = useState([]);
   const [edit, setEdit] = useState(null); // normal row being edited
   const [bev, setBev] = useState(null);   // beverages row being edited
+  const [chooseRow, setChooseRow] = useState(null);   // row options popup
+  const [voucherRow, setVoucherRow] = useState(null); // refund voucher popup
+  const [receiptRow, setReceiptRow] = useState(null); // new payment receipt popup
+  const [services, setServices] = useState([]);
   const [busy, setBusy] = useState(false);
   const [hotelData, setHotelData] = useState({});
   const [waBusy, setWaBusy] = useState(false);
 
   // only admin / super admin can UPDATE / DELETE (same as web)
-  const canEdit = (() => {
-    let role = localStorage.getItem("role") || "";
-    try { role = JSON.parse(localStorage.getItem("user") || "{}")?.role || role; } catch (e) { /* keep */ }
-    return ["admin", "superadmin", "super admin", "super_admin"].includes(String(role).toLowerCase());
+  const role = (() => {
+    let v = localStorage.getItem("role") || "";
+    try { v = JSON.parse(localStorage.getItem("user") || "{}")?.role || v; } catch (e) { /* keep */ }
+    return String(v).toLowerCase().replace(/[\s_]/g, "");
   })();
+  const canEdit = role === "admin" || role === "superadmin";
+  // ADMIN role: row options only when ticked in Masters > Admin Access (blocked until the setting is loaded)
+  const [rowBlocked, setRowBlocked] = useState(role === "admin");
+  useEffect(() => {
+    if (role !== "admin") return;
+    api.get("api/admin-access", null, true)
+      .then((res) => setRowBlocked((res?.data?.hidden || []).includes("dat-row-edit")))
+      .catch(() => setRowBlocked(false));
+  }, [role]);
 
   useEffect(() => {
     api.get("api/users").then((res) => {
@@ -90,6 +108,10 @@ export default function MobileDayTransactionList() {
     api.get("api/account-names").then((res) => {
       const d = res?.data?.data || res?.data || [];
       setAccounts(Array.isArray(d) ? d : []);
+    }).catch(() => {});
+    api.get("api/additional-services").then((res) => {
+      const d = res?.data?.data || res?.data || [];
+      setServices(Array.isArray(d) ? d : []);
     }).catch(() => {});
     // hotel header of the cash receipt (same as web)
     api.get("api/hotels").then((res) => {
@@ -106,16 +128,16 @@ export default function MobileDayTransactionList() {
   }, []);
 
   // receipt: guest name / room as the web edit form fills them
-  const receiptData = () => ({
-    ...edit,
-    room_number: edit?.room_number || "N/A",
-    guest_name: edit?.check_in_guest_name || edit?.guest_name || "N/A",
+  const receiptData = (row = edit) => ({
+    ...row,
+    room_number: row?.room_number || "N/A",
+    guest_name: row?.check_in_guest_name || row?.guest_name || "N/A",
   });
   // PRINT: show the receipt here (in the page), DOWNLOAD there saves it as a PDF
   const [preview, setPreview] = useState(null);
   const [pdfBusy, setPdfBusy] = useState(false);
-  const openPreview = async () => {
-    const data = receiptData();
+  const openPreview = async (row = edit) => {
+    const data = receiptData(row);
     setPreview({ data, html: await receiptPreviewHtml(data, hotelData) });
   };
   const doPdf = async () => {
@@ -172,12 +194,21 @@ export default function MobileDayTransactionList() {
   }, [from, to, reload]);
 
   // REFUND / <account> UPI rows of the header: list only those (tap again = all)
-  const shown = filter === REFUND_FILTER
+  const byButton = filter === REFUND_FILTER
     ? rows.filter((r) => parseFloat(r.refund || 0) > 0)
     : filter
       ? rows.filter((r) => parseFloat(r.upi || 0) > 0 && up(r.account_name) === filter)
       : rows;
+  // BEVERAGES / ADDITIONAL SERVICES list
+  const shown = kind === "bev" ? byButton.filter(isBevRow) : kind === "service" ? byButton.filter(isServiceRow) : byButton;
   const total = (k) => shown.reduce((s, r) => s + (parseFloat(r[k] || 0) || 0), 0);
+
+  // a filter is on: the first column of the PERIOD table adds up only the listed rows (same as web)
+  const daySum = !filter && !kind ? summary?.today : {
+    ...Object.fromEntries(TOTAL_COLS.map((k) => [k, total(k)])),
+    total: MODES.reduce((s, k) => s + total(k), 0),
+    accounts: shown.reduce((m, r) => { const k = up(r.account_name); return k ? { ...m, [k]: (m[k] || 0) + (parseFloat(r.upi) || 0) } : m; }, {}),
+  };
 
   const todayStr = dayjs().format("YYYY-MM-DD");
   const pickView = (p) => {
@@ -185,6 +216,31 @@ export default function MobileDayTransactionList() {
     setDate(p === "yesterday" ? dayjs().subtract(1, "day").format("YYYY-MM-DD") : todayStr);
   };
   const dayLabel = period === "yesterday" ? "YESTERDAY" : date === todayStr ? "TODAY" : dayjs(date).format("DD-MM-YYYY");
+
+  // the row as the edit form / receipt uses it
+  const editRow = (item) => {
+    const amt = MODES.reduce((s, k) => s + (parseFloat(item[k]) || 0), 0) + (parseFloat(item.refund) || 0);
+    // REFUND rows keep their mode in the bank field
+    const mode = isRefundRow(item) && /^[A-Z]+$/i.test(item.bank_id || "")
+      ? up(item.bank_id)
+      : (MODES.find((k) => (parseFloat(item[k]) || 0) > 0) || "cash").toUpperCase();
+    const user = users.find((u) => up(u.name) === up(item.tariff_by) || up(u.name) === up(item.user_name))?.name
+      || item.tariff_by || item.user_name || "ADMIN";
+    const isCheckoutPay = up(item.payment_type).includes("CHECKOUT");
+    return {
+      ...item,
+      // what was actually paid (Extra Person etc. keep the full service charge in old_amount)
+      old_amount: amt > 0 ? amt.toFixed(2) : (item.old_amount || "0.00"),
+      old_pay_mode: item.old_pay_mode || mode,
+      new_receipt_amount: isCheckoutPay && amt > 0 ? amt.toFixed(2) : "",
+      // start on the row's own mode, so changing only the time/user keeps CREDIT as CREDIT
+      trans_mode: amt > 0 ? mode : "",
+      adv_type: up(item.payment_type || item.adv_type),
+      tariff_by: up(user),
+      account_name: item.account_name || "",
+      date: String(item.date || "").slice(0, 10),
+    };
+  };
 
   const openEdit = (item) => {
     const id = String(item?.id || "");
@@ -197,25 +253,9 @@ export default function MobileDayTransactionList() {
       setBev({ ...item, pay_mode: mode, account_name: mode === "UPI" ? (item.account_name || "") : "" });
       return;
     }
-    const amt = MODES.reduce((s, k) => s + (parseFloat(item[k]) || 0), 0) + (parseFloat(item.refund) || 0);
-    const mode = (MODES.find((k) => (parseFloat(item[k]) || 0) > 0) || "cash").toUpperCase();
-    const user = users.find((u) => up(u.name) === up(item.tariff_by) || up(u.name) === up(item.user_name))?.name
-      || item.tariff_by || item.user_name || "ADMIN";
-    const isCheckoutPay = up(item.payment_type).includes("CHECKOUT");
     api.get(item.company_name ? `api/payment-modes?company_name=${encodeURIComponent(item.company_name)}` : "api/payment-modes")
       .then((res) => setPayModes(res?.data?.data || res?.data || [])).catch(() => {});
-    setEdit({
-      ...item,
-      old_amount: item.old_amount || amt.toFixed(2),
-      old_pay_mode: item.old_pay_mode || mode,
-      new_receipt_amount: isCheckoutPay ? (item.old_amount || amt.toFixed(2)) : "",
-      // start on the row's own mode, so changing only the time/user keeps CREDIT as CREDIT
-      trans_mode: amt > 0 ? mode : "",
-      adv_type: up(item.payment_type || item.adv_type),
-      tariff_by: up(user),
-      account_name: item.account_name || "",
-      date: String(item.date || "").slice(0, 10),
-    });
+    setEdit(editRow(item));
   };
 
   // time "HH:mm:ss" <-> 12-hour parts (hh, mm, AM/PM)
@@ -230,15 +270,32 @@ export default function MobileDayTransactionList() {
     return { ...x, time: `${String(H).padStart(2, "0")}:${p.m}:00` };
   });
 
+  // second tap on a row (the web double click)
+  const openRow = (r) => {
+    const plain = /^\d+$/.test(String(r?.id || ""));
+    // user role: the receipt only
+    if (!canEdit) {
+      if (!plain) { toast.info("No receipt for this row"); return; }
+      openPreview(editRow(r));
+      return;
+    }
+    if (rowBlocked) { toast.info("No access to edit transactions"); return; }
+    if (plain && isRefundRow(r) && refundIdOf(r)) { setVoucherRow(r); return; }
+    if (!plain || isRefundRow(r)) { openEdit(r); return; }
+    setChooseRow(r);
+  };
+  const afterSave = () => { setVoucherRow(null); setReceiptRow(null); setReload((n) => n + 1); };
+
   const tapRow = (idx, r) => {
-    if (selected === idx) openEdit(r);
+    if (selected === idx) openRow(r);
     else setSelected(idx);
   };
 
-  const isCreditClearance = up(edit?.payment_type || edit?.adv_type) === "CREDIT CLEARANCE";
+  // Credit Clearance receipts: only the super admin can update them (same as web)
+  const blockUpdate = up(edit?.payment_type || edit?.adv_type) === "CREDIT CLEARANCE" && role !== "superadmin";
 
   const saveEdit = async () => {
-    if (!edit || !canEdit || isCreditClearance) return;
+    if (!edit || !canEdit || blockUpdate) return;
     const mode = up(edit.trans_mode);
     if (!mode) { toast.error("Select Trans. Mode"); return; }
     const amountStr = String(edit.new_receipt_amount || "").replace(/[^0-9.]/g, "");
@@ -257,7 +314,14 @@ export default function MobileDayTransactionList() {
       date: String(edit.date || "").slice(0, 10),
       receipt_date: undefined,
     };
-    payload[mode.toLowerCase()] = amount;
+    if (isRefundRow(edit)) {
+      // a refund stays a refund (never a received-money column) and keeps its VOC number
+      payload.refund = amount;
+      payload.payment_type = "REFUND";
+      delete payload.receipt_no;
+    } else {
+      payload[mode.toLowerCase()] = amount;
+    }
     setBusy(true);
     try {
       await api.put(`api/day-amount-transactions/${edit.id}`, payload);
@@ -265,7 +329,8 @@ export default function MobileDayTransactionList() {
       setEdit(null);
       setReload((n) => n + 1);
     } catch (e) {
-      toast.error("Update failed");
+      // the API helper already shows the server's message
+      if (!e?.response?.data?.message) toast.error("Update failed");
     } finally {
       setBusy(false);
     }
@@ -307,8 +372,9 @@ export default function MobileDayTransactionList() {
   const typeOptions = (() => {
     const original = up(edit?.payment_type);
     const isExtra = ["EXTRA", "DAMAGE", "SERVICES", "EARLY"].some((w) => original.includes(w));
+    const serviceNames = services.map((x) => up(x.service_name)).filter(Boolean);
     const opts = isExtra
-      ? ["ADDITIONAL SERVICES", "EXTRA BED", "EXTRA TV", "EXTRA PERSON", "EARLY CHECK-IN CHARGES", "LOCK DAMAGE"]
+      ? serviceNames.length ? [...serviceNames] : ["ADDITIONAL SERVICES", "EXTRA BED", "EXTRA TV", "EXTRA PERSON", "EARLY CHECK-IN CHARGES", "LOCK DAMAGE"]
       : ["ROOM ADVANCE", "RESERVATION ADV", "RESERVATION UPDATE ADVANCE", "CHECK PAY"];
     if (edit?.adv_type && !opts.includes(edit.adv_type)) opts.push(edit.adv_type);
     return opts;
@@ -323,15 +389,6 @@ export default function MobileDayTransactionList() {
   // ---------- styles ----------
   const th = { px: '8px', py: '7px', fontSize: '12px', fontWeight: 'bold', color: '#7cc3ff', whiteSpace: 'nowrap', borderBottom: '1px solid #1d5680', bgcolor: '#0a1c2a', position: 'sticky', top: 0, zIndex: 1 };
   const td = { px: '8px', py: '7px', fontSize: '12px', color: '#ffffff', whiteSpace: 'nowrap', borderBottom: '1px solid rgba(124,195,255,0.15)' };
-  const fInp = { width: '100%', height: '38px', background: '#223344', color: '#ffffff', border: '1px solid #4D5E69', padding: '0 8px', fontSize: '15px', fontWeight: 'bold', boxSizing: 'border-box', colorScheme: 'dark', borderRadius: 0 };
-  const fRo = { ...fInp, background: '#1a2633', color: '#8faac8' };
-  // index.css gives every dialog a white !important border; "mdt-dlg" (two-class rule below) removes it here only
-  const dlgPaper = { className: 'mdt-dlg', sx: { bgcolor: '#0e1729', color: '#e0e6f0', width: '94vw', maxWidth: '460px', m: 1, border: 'none', outline: 'none', boxShadow: 'none', backgroundImage: 'none', borderRadius: 0 } };
-  const dlgHead = (t) => (
-    <Box sx={{ bgcolor: '#008080', py: 1, px: 2, borderBottom: '2px solid #000' }}>
-      <Typography sx={{ color: '#fff', fontWeight: 'bold', fontSize: '16px' }}>{t}</Typography>
-    </Box>
-  );
 
   return (
     <Box sx={{ minHeight: '100%', bgcolor: '#06151d', p: 1.5, boxSizing: 'border-box' }}>
@@ -349,8 +406,8 @@ export default function MobileDayTransactionList() {
         </Box>
         {showSum && (() => {
           const cols = canEdit
-            ? [[dayLabel, summary?.today], ['THIS MONTH', summary?.this_month], [`TOTAL\n${dayjs(from).format('DD-MM')} TO ${dayjs(to).format('DD-MM')}`, rangeSum]]
-            : [[dayLabel, summary?.today]];
+            ? [[dayLabel, daySum], ['THIS MONTH', summary?.this_month], [`TOTAL\n${dayjs(from).format('DD-MM')} TO ${dayjs(to).format('DD-MM')}`, rangeSum]]
+            : [[dayLabel, daySum]];
           const grid = { display: 'grid', gridTemplateColumns: `minmax(0, 1.35fr) repeat(${cols.length}, minmax(0, 1fr))` };
           const c = { px: '6px', py: '5px', fontSize: '12px', color: '#ffffff', textAlign: 'right', fontVariantNumeric: 'tabular-nums', borderTop: '1px solid rgba(124,195,255,0.12)' };
           const lab = { ...c, textAlign: 'left', color: '#dfe8f4' };
@@ -435,6 +492,13 @@ export default function MobileDayTransactionList() {
             onChange={(e) => { if (e.target.value) { setPeriod(null); setRangeOn(false); setDate(e.target.value); } }} />
         )}
         <input className="mdl-f" placeholder="GUEST / ROOM" value={search} onChange={(e) => setSearch(e.target.value)} />
+        {/* ALL / BEVERAGES / ADDITIONAL SERVICES (same as web) */}
+        <select className={`mdl-f${kind ? ' on' : ''}`} value={kind} title="Show" style={{ gridColumn: '1 / -1' }}
+          onChange={(e) => { setKind(e.target.value); setSelected(null); }}>
+          <option value="">ALL</option>
+          <option value="bev">BEVERAGES</option>
+          <option value="service">ADDITIONAL SERVICES</option>
+        </select>
         {/* from - to: TOTAL of the Details table, and the list when changed (admin only, same as web) */}
         {canEdit && (
           <>
@@ -460,13 +524,13 @@ export default function MobileDayTransactionList() {
               ) : (
                 <>
                   {shown.map((r, idx) => {
-                    const isBev = String(r.id || "").startsWith("STK-");
+                    const typeColor = isBevRow(r) ? '#ffba00' : isServiceRow(r) ? '#5cff60' : null;
                     return (
                       <Box component="tr" key={`${r.id}-${idx}`} onClick={() => tapRow(idx, r)}
                         sx={{ cursor: 'pointer', '& td': selected === idx ? { bgcolor: '#FF4D4D', fontWeight: 'bold' } : {} }}>
                         {COLS.map(([h, get, align]) => (
                           <Box component="td" key={h}
-                            sx={{ ...td, textAlign: align || 'center', ...(h === 'Payment Type' && isBev && selected !== idx ? { color: '#ffba00' } : {}) }}>
+                            sx={{ ...td, textAlign: align || 'center', ...(h === 'Payment Type' && typeColor && selected !== idx ? { color: typeColor } : {}) }}>
                             {get(r) ?? ''}
                           </Box>
                         ))}
@@ -475,7 +539,7 @@ export default function MobileDayTransactionList() {
                   })}
                   <tr>
                     {COLS.map(([h], i) => (
-                      <Box component="td" key={h} sx={{ ...td, color: '#ffba00', fontWeight: 'bold', textAlign: i < 4 ? 'left' : 'right', bgcolor: 'rgba(255,186,0,0.07)' }}>
+                      <Box component="td" key={h} sx={{ ...td, color: '#ffba00', fontWeight: 'bold', textAlign: i < 5 ? 'left' : 'right', bgcolor: 'rgba(255,186,0,0.07)' }}>
                         {i === 0 ? 'TOTAL' : (TOTAL_COLS.includes(h.toLowerCase()) ? total(h.toLowerCase()).toFixed(2) : '')}
                       </Box>
                     ))}
@@ -487,7 +551,7 @@ export default function MobileDayTransactionList() {
         </Box>
         {shown.length > 0 && (
           <Typography sx={{ color: '#8faac8', fontSize: '11px', textAlign: 'center', py: '5px', borderTop: '1px solid #1d5680' }}>
-            Tap a row to select, tap again to edit
+            {canEdit ? 'Double tap a row for Edit / Vocher / Receipt / Print' : 'Double tap a row for the receipt'}
           </Typography>
         )}
       </Box>
@@ -501,6 +565,11 @@ export default function MobileDayTransactionList() {
           background: no-repeat center / 20px 20px url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23ffffff' d='M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2zM7 12h2v2H7zm4 0h2v2h-2zm4 0h2v2h-2zM7 16h2v2H7zm4 0h2v2h-2zm4 0h2v2h-2z'/></svg>");
         }
       `}</style>
+      <MobileTxnChooser item={chooseRow} onClose={() => setChooseRow(null)}
+        onEdit={openEdit} onVoucher={setVoucherRow} onReceipt={setReceiptRow} onPrint={(r) => openPreview(editRow(r))} />
+      <MobileVoucher item={voucherRow} onClose={() => setVoucherRow(null)} onSaved={afterSave} onNoVoucher={openEdit} />
+      <MobileNewReceipt item={receiptRow} onClose={() => setReceiptRow(null)} onSaved={afterSave} />
+
       <Dialog open={!!edit} onClose={() => setEdit(null)} PaperProps={dlgPaper}>
         <Box sx={{ p: 1.5, maxHeight: '76vh', overflowY: 'auto' }}>
           <Box sx={{ display: 'flex', gap: 1 }}>
@@ -584,8 +653,8 @@ export default function MobileDayTransactionList() {
         </Box>
         <Box sx={{ display: 'flex', gap: 1, px: 1.5, pb: 1 }}>
           {/* WhatsApp is in the receipt preview (PRINT); UPDATE takes its place here */}
-          <Button sx={colorBtn('#df27ff')} onClick={openPreview}>Print</Button>
-          {canEdit && !isCreditClearance && <Button sx={colorBtn('#00be0d')} disabled={busy} onClick={saveEdit}>Update</Button>}
+          <Button sx={colorBtn('#df27ff')} onClick={() => openPreview()}>Print</Button>
+          {canEdit && !blockUpdate && <Button sx={colorBtn('#00be0d')} disabled={busy} onClick={saveEdit}>Update</Button>}
         </Box>
         <Box sx={{ display: 'flex', gap: 1, p: 1.5, pt: 0.5 }}>
           {canEdit && <Button sx={colorBtn('#0eceff')} disabled={busy} onClick={deleteEdit}>Delete</Button>}

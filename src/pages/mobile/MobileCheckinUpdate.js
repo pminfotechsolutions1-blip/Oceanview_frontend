@@ -1,6 +1,7 @@
 import React from "react";
 import { Box, Typography, TextField, Button, Select, MenuItem, Checkbox } from "@mui/material";
 import dayjs from "dayjs";
+import TimeSelect from "../../components/TimeSelect";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { getImageUrl } from "../../utils/getImageUrl";
@@ -118,7 +119,7 @@ export { card, darkField, labelStyle, row, cell };
 
 export default function MobileCheckinUpdate({
   formData, setFormData, handleInputChange, handleDateChange, isFieldDisabled, isUserRole,
-  lists, TIME_OPTIONS, shownCheckInTime, timeLabel, onCheckInTimeChange,
+  lists, shownCheckInTime, onCheckInTimeChange,
   isShortStay, onShortStayDateClick,
   guestImages, imageInputRefs, uploadingImg, handleImageUpload, onImageOpen,
   onNewCreditCompany, isInvoiceGenAllowed, missingAfterCompanyChange, handleUpdate, onClose,
@@ -160,10 +161,7 @@ export default function MobileCheckinUpdate({
   const timeSelect = (name, value, onChange) => (
     <>
       <Typography sx={labelStyle}>{name === 'check_in_time' ? 'In Time' : 'Out Time'}</Typography>
-      <Select fullWidth size="small" name={name} value={value} onChange={onChange} disabled={isFieldDisabled(name)} sx={darkField}>
-        {!TIME_OPTIONS.some(o => o.value === value) && <MenuItem value={value} sx={{ fontSize: '13px' }}>{timeLabel(value)}</MenuItem>}
-        {TIME_OPTIONS.map((o) => <MenuItem key={o.value} value={o.value} sx={{ fontSize: '13px' }}>{o.label}</MenuItem>)}
-      </Select>
+      <TimeSelect name={name} value={value} onChange={onChange} disabled={isFieldDisabled(name)} sx={{ ...darkField, fontWeight: 'bold' }} />
     </>
   );
 

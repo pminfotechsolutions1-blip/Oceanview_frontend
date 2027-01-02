@@ -12,6 +12,7 @@ import { getImageUrl } from "../utils/getImageUrl";
 import MobileCheckinUpdate from "./mobile/MobileCheckinUpdate";
 import { phonePopBtn } from "./mobile/mobileButton";
 import dayjs from "dayjs";
+import TimeSelect from "../components/TimeSelect";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { FIELD_BG, FIELD_BORDER, FIELD_ICON, FIELD_SHADOW, glassBtn, headBar, LABEL_COLOR, PANEL_BG, PANEL_BORDER } from "../components/common/formTheme";
@@ -105,22 +106,6 @@ const darkMenuProps = {
     }
   }
 };
-
-const generateTimeOptions = () => {
-  const options = [];
-  for (let hour = 0; hour < 24; hour++) {
-    for (let min = 0; min < 60; min += 30) {
-      const h = hour === 0 ? 12 : (hour > 12 ? hour - 12 : hour);
-      const ampm = hour >= 12 ? 'PM' : 'AM';
-      const label = `${h.toString().padStart(2, '0')}:${min.toString().padStart(2, '0')} ${ampm}`;
-      const value = `${hour.toString().padStart(2, '0')}:${min.toString().padStart(2, '0')}:00`;
-      options.push({ label, value });
-    }
-  }
-  return options;
-};
-
-const TIME_OPTIONS = generateTimeOptions();
 
 // 3 HOURS / 6 HOURS / DAY USE bookings check out on the check-in day (booking_type and room_type labels are swapped on this page, so check both)
 const normKey = (v) => String(v || "").toUpperCase().replace(/[\s-]/g, "");
@@ -610,11 +595,11 @@ export default function CheckinUpdate({ id: propId, onClose, initialData }) {
     return sameDay ? (t.length === 5 ? `${t}:00` : t) : "";
   })();
   const shownCheckInTime = (!checkInTimeTouched && actualCheckInTime) ? actualCheckInTime : (formData.check_in_time || "12:00:00");
-  const timeLabel = (v) => {
-    const [hh, mm] = String(v).split(":").map(Number);
-    if (Number.isNaN(hh)) return v;
-    const h = hh === 0 ? 12 : (hh > 12 ? hh - 12 : hh);
-    return `${String(h).padStart(2, "0")}:${String(mm || 0).padStart(2, "0")} ${hh >= 12 ? "PM" : "AM"}`;
+  // the time shown in the box is the one corrected: when it is the arrival time, that is saved too (reports use it)
+  const handleCheckInTimeChange = (e) => {
+    setCheckInTimeTouched(true);
+    handleInputChange(e);
+    if (actualCheckInTime) setFormData((p) => ({ ...p, original_check_in_time: e.target.value }));
   };
 
   const handleInputChange = (e) => {
@@ -941,10 +926,8 @@ export default function CheckinUpdate({ id: propId, onClose, initialData }) {
             roomTypes, bookingTypes, foodPlans, citizenships: citizenshipList, countries: countryList,
             creditCompanies: creditCompanies.map(c => c.company_name).filter(Boolean),
           }}
-          TIME_OPTIONS={TIME_OPTIONS}
           shownCheckInTime={shownCheckInTime}
-          timeLabel={timeLabel}
-          onCheckInTimeChange={(e) => { setCheckInTimeTouched(true); handleInputChange(e); }}
+          onCheckInTimeChange={handleCheckInTimeChange}
           isShortStay={isShortStayType(formData)}
           onShortStayDateClick={() => setShowShortStayPopup(true)}
           guestImages={guestImages}
@@ -1028,12 +1011,7 @@ export default function CheckinUpdate({ id: propId, onClose, initialData }) {
                       </Box>
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Typography sx={getDarkLabel()}>Time</Typography>
-                        <Select fullWidth size="small" disabled={isUserRole} name="check_in_time" value={shownCheckInTime} onChange={(e) => { setCheckInTimeTouched(true); handleInputChange(e); }} sx={darkField} MenuProps={darkMenuProps}>
-                          {!TIME_OPTIONS.some(o => o.value === shownCheckInTime) && (
-                            <MenuItem value={shownCheckInTime}>{timeLabel(shownCheckInTime)}</MenuItem>
-                          )}
-                          {TIME_OPTIONS.map((o, i) => <MenuItem key={i} value={o.value}>{o.label}</MenuItem>)}
-                        </Select>
+                        <TimeSelect name="check_in_time" value={shownCheckInTime} onChange={handleCheckInTimeChange} disabled={isUserRole} sx={darkField} />
                       </Box>
                     </Box>
 
@@ -1065,9 +1043,7 @@ export default function CheckinUpdate({ id: propId, onClose, initialData }) {
                       </Box>
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Typography sx={getDarkLabel()}>Time</Typography>
-                        <Select fullWidth size="small" disabled={isFieldDisabled('check_out_time')} name="check_out_time" value={formData.check_out_time || "11:00:00"} onChange={handleInputChange} sx={darkField} MenuProps={darkMenuProps}>
-                          {TIME_OPTIONS.map((o, i) => <MenuItem key={i} value={o.value}>{o.label}</MenuItem>)}
-                        </Select>
+                        <TimeSelect name="check_out_time" value={formData.check_out_time || "11:00:00"} onChange={handleInputChange} disabled={isFieldDisabled('check_out_time')} sx={darkField} />
                       </Box>
                     </Box>
 

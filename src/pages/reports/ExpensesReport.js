@@ -9,6 +9,7 @@ import dayjs from "dayjs";
 import API from "../../API/API";
 import { BASE_URL } from "../../API/Constants";
 import DateRangeButtons from "../../components/DateRangeButtons";
+import { colorBtn } from "../mobile/mobileButton";
 
 const api = new API();
 const listOf = (res) => res?.data?.data || res?.data || [];
@@ -102,7 +103,7 @@ export default function ExpensesReport() {
     }
   }, [startDate, endDate, hotelId, accountId, mode, headId, subHeadId]);
 
-  // filters apply at once; REFRESH reloads with the same filters
+  // filters apply at once
   useEffect(() => { fetchData(); }, [fetchData]);
 
   // total amount of every account / mode up to the end date (read again with each reload of the list)
@@ -207,14 +208,8 @@ export default function ExpensesReport() {
           {filterSelect("Account Name:", accountId, (v) => { setAccountId(v); setMode(""); },
             accounts.map((a) => ({ value: a.id, label: a.account_name })), 170)}
           {filterSelect("Mode:", mode, setMode, modeList.map((m) => ({ value: m, label: m })), 120)}
-          <Button variant="contained" onClick={fetchData}
-            sx={{ bgcolor: "#28a745", fontSize: "10px", fontWeight: "bold", height: "24px", minWidth: "60px" }}>
-            REFRESH
-          </Button>
-          <Button variant="contained" onClick={() => navigate("/room-master")}
-            sx={{ bgcolor: "#008080", fontSize: "10px", fontWeight: "bold", height: "24px", minWidth: "60px" }}>
-            CLOSE
-          </Button>
+          {/* same glass button as the reservation page */}
+          <Button onClick={() => navigate("/room-master")} sx={{ ...colorBtn("#ff0000", "32px"), flex: "none", width: "90px" }}>Close</Button>
         </Box>
       </Box>
 

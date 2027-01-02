@@ -16,6 +16,7 @@ import CustomButton from "../components/common/CustomButton";
 import SuperButton from "../components/common/SuperButton";
 import MobileReservationForm from "./mobile/MobileReservationForm";
 import { phonePopBtn, colorBtn } from "./mobile/mobileButton";
+import { refundChoiceError, refundModeFor, refundModes } from "../utils/refundAccounts";
 import SlotAlert from "../components/common/SlotAlert";
 import { useConfirm } from "../components/common/ConfirmDialog";
 
@@ -1293,14 +1294,10 @@ export default function ReservationForm({ onClose, initialData }) {
     }
   };
 
-  const refundAccountsFor = (mode) => refundAccounts.filter((a) => (a.pay_mode || '').split(',').some((m) => m.trim() === mode));
   const setRefundField = (k, v) => setRefundForm((p) => {
     const n = { ...p, [k]: v };
-    // a pay mode change picks that mode's account (the only one, else empty)
-    if (k === 'pay_mode') {
-      const opts = refundAccountsFor(v);
-      n.expense_account_id = opts.length === 1 ? opts[0].id : '';
-    }
+    // the modes are those of the chosen account
+    if (k === 'expense_account_id') n.pay_mode = refundModeFor(refundAccounts, v, p.pay_mode);
     return n;
   });
 
@@ -1309,8 +1306,8 @@ export default function ReservationForm({ onClose, initialData }) {
     const amount = parseFloat(refundForm.refund_amount) || 0;
     if (amount <= 0) return toast.error("Enter the refund amount");
     if (amount > refundForm.left) return toast.error(`Refund cannot be more than ${refundForm.left.toFixed(2)}`);
-    if (!refundForm.pay_mode) return toast.error("Select the pay mode");
-    if (refundAccountsFor(refundForm.pay_mode).length > 0 && !refundForm.expense_account_id) return toast.error("Select the Account Name");
+    const choiceError = refundChoiceError(refundAccounts, refundForm.expense_account_id, refundForm.pay_mode);
+    if (choiceError) return toast.error(choiceError);
     setRefundSaving(true);
     try {
       const res = await api.post(`api/reservations/${editId}/refund-voucher`, {
@@ -1359,6 +1356,15 @@ export default function ReservationForm({ onClose, initialData }) {
               </Box>
             </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+              {refundAccounts.length > 0 && (
+                <Box sx={{ gridColumn: '1 / -1' }}>
+                  <Typography sx={refundLabel}>ACCOUNT NAME</Typography>
+                  <Select fullWidth size="small" displayEmpty value={refundForm.expense_account_id} onChange={(e) => setRefundField('expense_account_id', e.target.value)} sx={darkField}>
+                    <MenuItem value="" disabled sx={{ fontSize: '12px' }}><em>Select Account</em></MenuItem>
+                    {refundAccounts.map((a) => <MenuItem key={a.id} value={a.id} sx={{ fontSize: '12px' }}>{a.account_name}</MenuItem>)}
+                  </Select>
+                </Box>
+              )}
               <Box>
                 <Typography sx={refundLabel}>REFUND AMOUNT</Typography>
                 <TextField fullWidth size="small" type="number" value={refundForm.refund_amount}
@@ -1367,20 +1373,10 @@ export default function ReservationForm({ onClose, initialData }) {
               <Box>
                 <Typography sx={refundLabel}>PAY MODE</Typography>
                 <Select fullWidth size="small" displayEmpty value={refundForm.pay_mode} onChange={(e) => setRefundField('pay_mode', e.target.value)} sx={darkField}>
-                  <MenuItem value="" disabled sx={{ fontSize: '12px' }}><em>Select Mode</em></MenuItem>
-                  <MenuItem value="CASH" sx={{ fontSize: '12px' }}>CASH</MenuItem>
-                  <MenuItem value="UPI" sx={{ fontSize: '12px' }}>UPI</MenuItem>
+                  <MenuItem value="" disabled sx={{ fontSize: '12px' }}><em>{refundAccounts.length > 0 && !refundForm.expense_account_id ? 'Select Account first' : 'Select Mode'}</em></MenuItem>
+                  {refundModes(refundAccounts, refundForm.expense_account_id).map((m) => <MenuItem key={m} value={m} sx={{ fontSize: '12px' }}>{m}</MenuItem>)}
                 </Select>
               </Box>
-              {refundForm.pay_mode && refundAccountsFor(refundForm.pay_mode).length > 0 && (
-                <Box sx={{ gridColumn: '1 / -1' }}>
-                  <Typography sx={refundLabel}>ACCOUNT NAME</Typography>
-                  <Select fullWidth size="small" displayEmpty value={refundForm.expense_account_id} onChange={(e) => setRefundField('expense_account_id', e.target.value)} sx={darkField}>
-                    <MenuItem value="" disabled sx={{ fontSize: '12px' }}><em>Select Account</em></MenuItem>
-                    {refundAccountsFor(refundForm.pay_mode).map((a) => <MenuItem key={a.id} value={a.id} sx={{ fontSize: '12px' }}>{a.account_name}</MenuItem>)}
-                  </Select>
-                </Box>
-              )}
               {refundForm.pay_mode === 'UPI' && (
                 <>
                   <Box>

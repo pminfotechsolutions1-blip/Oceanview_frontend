@@ -6,6 +6,7 @@ import API from "../../API/API";
 import { colorBtn } from "./mobileButton";
 import { cleanPaymentType } from "./mobileReceipt";
 import { appConfirm } from "../../components/common/ConfirmDialog";
+import { defaultRefundAccount, refundChoiceError, refundModeFor, refundModes } from "../../utils/refundAccounts";
 
 const api = new API();
 
@@ -77,13 +78,6 @@ export function MobileTxnChooser({ item, onClose, onEdit, onVoucher, onReceipt, 
 }
 
 // ---------- refund voucher: saved to the Refund Report and to Expenses ----------
-// Expenses accounts that have this pay mode; the payment's own account is chosen first
-const accountsWith = (mode, list) => list.filter((a) => (a.pay_mode || '').split(',').some((m) => m.trim() === mode));
-const defaultAccount = (mode, name, list) => {
-  const options = accountsWith(mode, list);
-  return (options.find((a) => a.account_name === (name || '').trim().toUpperCase()) || (options.length === 1 ? options[0] : null))?.id || '';
-};
-
 // onNoVoucher: a REFUND row without a Refund Report entry (only the row itself can be opened)
 export function MobileVoucher({ item, onClose, onSaved, onNoVoucher }) {
   const [voucher, setVoucher] = useState(null);
@@ -116,9 +110,12 @@ export function MobileVoucher({ item, onClose, onSaved, onNoVoucher }) {
       }
       if (!alive) return;
       if (refundId && !saved) { onClose(); onNoVoucher(item); return; }
-      // refunds are given only in cash or UPI
       const own = parseFloat(item.upi) > 0 ? 'UPI' : 'CASH';
-      const mode = !saved ? own : (String(saved.pay_mode || own).toUpperCase() === 'UPI' ? 'UPI' : 'CASH');
+      // saved voucher: its own account (empty only on old vouchers that never got one); new: the payment's account
+      const accountId = saved
+        ? (list.find((a) => a.id === saved.expense_account_id)?.id || '')
+        : defaultRefundAccount(list, item.account_name);
+      const mode = refundModeFor(list, accountId, saved ? String(saved.pay_mode || own).toUpperCase() : own);
       setAccounts(list);
       setVoucher({
         ...item,
@@ -132,7 +129,7 @@ export function MobileVoucher({ item, onClose, onSaved, onNoVoucher }) {
         phone_pay_number: saved ? (saved.phone_pay_number || '') : (item.guest_phone_no || item.phone_number || ''),
         phone_pay_name: saved ? (saved.phone_pay_name || '') : guestOf(item),
         remarks: String(saved?.remarks || "").replace(/^AGAINST RCP-\d+(:\s*)?/i, "").replace(/\s*\[ADV [\d.]+\]\s*$/i, ""),
-        expense_account_id: accountsWith(mode, list).find((a) => a.id === saved?.expense_account_id)?.id || defaultAccount(mode, item.account_name, list),
+        expense_account_id: accountId,
       });
     })();
     return () => { alive = false; };
@@ -140,12 +137,8 @@ export function MobileVoucher({ item, onClose, onSaved, onNoVoucher }) {
   }, [item]);
 
   const set = (k, v) => setVoucher((p) => ({ ...p, [k]: v }));
-  // a mode change also changes the account list
-  const setMode = (mode) => setVoucher((p) => ({
-    ...p, pay_mode: mode,
-    expense_account_id: accountsWith(mode, accounts).some((a) => a.id === p.expense_account_id) ? p.expense_account_id : defaultAccount(mode, p.account_name, accounts),
-  }));
-  const options = voucher ? accountsWith(voucher.pay_mode, accounts) : [];
+  // the modes are those of the chosen account
+  const setAccount = (id) => setVoucher((p) => ({ ...p, expense_account_id: id, pay_mode: refundModeFor(accounts, id, p.pay_mode) }));
 
   const save = async () => {
     if (!voucher || busy) return;
@@ -155,7 +148,8 @@ export function MobileVoucher({ item, onClose, onSaved, onNoVoucher }) {
       toast.error(`Refund cannot be more than the transaction amount (${voucher.paid.toFixed(2)})`);
       return;
     }
-    if (options.length > 0 && !voucher.expense_account_id) { toast.error("Select the Account Name"); return; }
+    const choiceError = refundChoiceError(accounts, voucher.expense_account_id, voucher.pay_mode);
+    if (choiceError) { toast.error(choiceError); return; }
     setBusy(true);
     try {
       const payload = {
@@ -217,24 +211,25 @@ export function MobileVoucher({ item, onClose, onSaved, onNoVoucher }) {
             <Ro label="Payment Type" value={cleanPaymentType(voucher.payment_type).toUpperCase()} />
             {voucher.paid !== null && <Ro label={parseFloat(voucher.credit) > 0 ? 'Credit Amount' : 'Paid Amount'} value={voucher.paid.toFixed(2)} color="#5cff60" />}
           </Two>
+          {accounts.length > 0 && (
+            <Row label="Account Name">
+              <select value={voucher.expense_account_id || ''} onChange={(e) => setAccount(Number(e.target.value) || '')} style={fInp}>
+                <option value="">-- Select --</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.account_name}</option>)}
+              </select>
+            </Row>
+          )}
           <Two>
             <Row label="Refund Amount">
               <input inputMode="decimal" value={voucher.refund_amount} onChange={(e) => set('refund_amount', amountText(e.target.value))} style={{ ...fInp, color: '#FFD700' }} />
             </Row>
             <Row label="Refund Mode">
-              <select value={voucher.pay_mode} onChange={(e) => setMode(e.target.value)} style={fInp}>
-                {['CASH', 'UPI'].map((m) => <option key={m} value={m}>{m}</option>)}
+              <select value={voucher.pay_mode} onChange={(e) => set('pay_mode', e.target.value)} style={fInp}>
+                <option value="">-- Select --</option>
+                {refundModes(accounts, voucher.expense_account_id, voucher.pay_mode).map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             </Row>
           </Two>
-          {options.length > 0 && (
-            <Row label="Account Name">
-              <select value={voucher.expense_account_id || ''} onChange={(e) => set('expense_account_id', Number(e.target.value) || '')} style={fInp}>
-                <option value="">-- Select --</option>
-                {options.map((a) => <option key={a.id} value={a.id}>{a.account_name}</option>)}
-              </select>
-            </Row>
-          )}
           {voucher.pay_mode !== 'CASH' && (
             <Two>
               <Row label="Phone/UPI No"><input value={voucher.phone_pay_number} onChange={(e) => set('phone_pay_number', e.target.value)} style={fInp} /></Row>

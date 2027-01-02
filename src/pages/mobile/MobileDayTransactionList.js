@@ -8,6 +8,7 @@ import { getImageUrl } from "../../utils/getImageUrl";
 import { whatsappReceipt, receiptPreviewHtml, downloadReceiptPdf } from "./mobileReceipt";
 import { fInp, fRo, dlgPaper, dlgHead, Row, isRefundRow, refundIdOf, MobileTxnChooser, MobileVoucher, MobileNewReceipt } from "./MobileTxnPopups";
 import { appConfirm } from "../../components/common/ConfirmDialog";
+import { accountLabel } from "../../utils/refundAccounts";
 
 const api = new API();
 
@@ -44,7 +45,7 @@ const COLS = [
   ["Bank", (r) => num(r.bank), "right"],
   ["Cheque", (r) => num(r.cheque), "right"],
   ["Refund", (r) => num(r.refund), "right"],
-  ["Account", (r) => r.account_name || "-"],
+  ["Account", accountLabel],
   ["Company", (r) => r.company_name, "left"],
   ["Date", (r) => (r.date ? dayjs(String(r.date).slice(0, 10)).format("DD-MM-YYYY") : "")],
   ["Time", (r) => (r.time ? dayjs(`2024-01-01T${r.time}`).format("hh:mm A") : "")],

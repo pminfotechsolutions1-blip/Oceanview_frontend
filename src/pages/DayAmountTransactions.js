@@ -13,6 +13,7 @@ import { toast } from "react-toastify";
 import html2canvas from "html2canvas";
 import { FIELD_BG, FIELD_BORDER, FIELD_ICON, FIELD_SHADOW, glassBtn, headBar, LABEL_COLOR, PANEL_BG, PANEL_BORDER } from "../components/common/formTheme";
 import { appConfirm } from "../components/common/ConfirmDialog";
+import { accountLabel, defaultRefundAccount, refundChoiceError, refundModeFor, refundModes } from "../utils/refundAccounts";
 
 const api = new API();
 
@@ -409,18 +410,10 @@ export default function DayAmountTransactions() {
     setChooseRow(item);
   };
 
-  // Expenses accounts that have this pay mode; the payment's own account is chosen first
-  const accountsWith = (mode, list = voucherAccounts) => list.filter((a) => (a.pay_mode || '').split(',').some((m) => m.trim() === mode));
-  const defaultAccount = (mode, name, list = voucherAccounts) => {
-    const options = accountsWith(mode, list);
-    return (options.find((a) => a.account_name === (name || '').trim().toUpperCase()) || (options.length === 1 ? options[0] : null))?.id || '';
-  };
-  // a mode change also changes the account list
+  // the modes are those of the chosen account: an account change can also change the mode
   const changeVoucher = (fn) => setVoucher((p) => {
     const n = fn(p);
-    if (n.pay_mode !== p.pay_mode && !accountsWith(n.pay_mode).some((a) => a.id === n.expense_account_id)) {
-      n.expense_account_id = defaultAccount(n.pay_mode, n.account_name);
-    }
+    if (n.expense_account_id !== p.expense_account_id) n.pay_mode = refundModeFor(voucherAccounts, n.expense_account_id, n.pay_mode);
     return n;
   });
 
@@ -450,14 +443,17 @@ export default function DayAmountTransactions() {
     } finally {
       setVoucherSaving(false);
     }
-    // refunds are given only in cash or UPI
     const mode = parseFloat(item.upi) > 0 ? 'UPI' : 'CASH';
-    const shownMode = !saved ? mode : (String(saved.pay_mode || mode).toUpperCase() === 'UPI' ? 'UPI' : 'CASH');
+    // saved voucher: its own account (empty only on old vouchers that never got one); new: the payment's account
+    const accountId = saved
+      ? (accounts.find((a) => a.id === saved.expense_account_id)?.id || '')
+      : defaultRefundAccount(accounts, item.account_name);
+    const shownMode = refundModeFor(accounts, accountId, saved ? String(saved.pay_mode || mode).toUpperCase() : mode);
     setVoucher({
       ...item,
       paid: paidAmount(item),
       refund_amount: paidAmount(item).toFixed(2),
-      pay_mode: mode,
+      pay_mode: shownMode,
       phone_pay_number: item.guest_phone_no || item.phone_number || "",
       phone_pay_name: item.check_in_guest_name || item.guest_name || "",
       remarks: "",
@@ -470,12 +466,11 @@ export default function DayAmountTransactions() {
         refund_id: saved.id,
         voucher_id: saved.voucher_id,
         refund_amount: (parseFloat(saved.refund_amount) || 0).toFixed(2),
-        pay_mode: shownMode,
         phone_pay_number: saved.phone_pay_number || "",
         phone_pay_name: saved.phone_pay_name || "",
         remarks: String(saved.remarks || "").replace(/^AGAINST RCP-\d+(:\s*)?/i, "").replace(/\s*\[ADV [\d.]+\]\s*$/i, ""),
       } : {}),
-      expense_account_id: accountsWith(shownMode, accounts).find((a) => a.id === saved?.expense_account_id)?.id || defaultAccount(shownMode, item.account_name, accounts),
+      expense_account_id: accountId,
     });
     setChooseRow(null);
   };
@@ -514,8 +509,9 @@ export default function DayAmountTransactions() {
       toast.error(`Refund cannot be more than the transaction amount (${voucher.paid.toFixed(2)})`);
       return;
     }
-    if (accountsWith(voucher.pay_mode).length > 0 && !voucher.expense_account_id) {
-      toast.error("Select the Account Name");
+    const choiceError = refundChoiceError(voucherAccounts, voucher.expense_account_id, voucher.pay_mode);
+    if (choiceError) {
+      toast.error(choiceError);
       return;
     }
     setVoucherSaving(true);
@@ -1540,7 +1536,7 @@ export default function DayAmountTransactions() {
                     <TableCell sx={{ ...cellStyle, textAlign: 'right', px: 2 }}>{parseFloat(item.bank || 0).toFixed(2)}</TableCell>
                     <TableCell sx={{ ...cellStyle, textAlign: 'right', px: 2 }}>{parseFloat(item.cheque || 0).toFixed(2)}</TableCell>
                     <TableCell sx={{ ...cellStyle, textAlign: 'right', px: 2 }}>{parseFloat(item.refund || 0).toFixed(2)}</TableCell>
-                    <TableCell sx={{ ...cellStyle, textAlign: 'left', px: 2 }}>{item.account_name || "-"}</TableCell>
+                    <TableCell sx={{ ...cellStyle, textAlign: 'left', px: 2 }}>{accountLabel(item)}</TableCell>
                     <TableCell sx={{ ...cellStyle, textAlign: 'left', px: 2 }}>{formatUserName(item.user_name)}</TableCell>
                     <TableCell sx={{ ...cellStyle, textAlign: 'left', px: 2 }}>
                       {dayjs(item.date).format("DD-MM-YYYY")} <span style={{ color: '#ffd700', marginLeft: '6px' }}>{dayjs(`2000-01-01 ${item.time}`).format("hh:mm:ss A")}</span>
@@ -1791,11 +1787,11 @@ export default function DayAmountTransactions() {
             { label: 'Company Name:', value: voucher.company_name },
             { label: 'Payment Type:', value: cleanPaymentType(voucher.payment_type).toUpperCase() },
             ...(voucher.paid !== null ? [{ label: parseFloat(voucher.credit) > 0 ? 'Credit Amount:' : 'Paid Amount:', value: voucher.paid.toFixed(2), color: '#5cff60' }] : []),
-            { label: 'Refund Amount:', field: 'refund_amount' },
-            { label: 'Refund Mode:', field: 'pay_mode', options: ['CASH', 'UPI'] },
-            ...(accountsWith(voucher.pay_mode).length > 0 ? [
-              { label: 'Account Name:', field: 'expense_account_id', options: accountsWith(voucher.pay_mode).map((a) => ({ value: a.id, label: a.account_name })) },
+            ...(voucherAccounts.length > 0 ? [
+              { label: 'Account Name:', field: 'expense_account_id', options: voucherAccounts.map((a) => ({ value: a.id, label: a.account_name })) },
             ] : []),
+            { label: 'Refund Amount:', field: 'refund_amount' },
+            { label: 'Refund Mode:', field: 'pay_mode', options: refundModes(voucherAccounts, voucher.expense_account_id, voucher.pay_mode) },
             ...(voucher.pay_mode !== 'CASH' ? [
               { label: 'Phone/UPI No:', field: 'phone_pay_number' },
               { label: 'Paid To:', field: 'phone_pay_name' },

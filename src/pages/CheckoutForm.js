@@ -18,6 +18,7 @@ import { TimePicker } from '@mui/x-date-pickers/TimePicker';
 import { TimeField } from '@mui/x-date-pickers/TimeField';
 import MobileCheckoutForm from "./mobile/MobileCheckoutForm";
 import { phonePopBtn } from "./mobile/mobileButton";
+import { refundChoiceError, refundModeFor, refundModes } from "../utils/refundAccounts";
 import { FIELD_BG, FIELD_BORDER, FIELD_ICON, FIELD_SHADOW, glassBtn, headBar, LABEL_COLOR, PANEL_BG, PANEL_BORDER } from "../components/common/formTheme";
 import { appConfirm } from "../components/common/ConfirmDialog";
 
@@ -599,8 +600,11 @@ export default function CheckoutForm({ id: propId, onClose }) {
     handleCheckoutActual();
   };
   const [refundModalOpen, setRefundModalOpen] = useState(false);
+  const [refundAccounts, setRefundAccounts] = useState([]); // Masters > Expenses accounts
+  const [refundSaving, setRefundSaving] = useState(false);
   const [refundData, setRefundData] = useState({
     refund_amount: 0,
+    expense_account_id: "",
     pay_mode: "",
     phone_pay_number: "",
     phone_pay_name: "",
@@ -982,17 +986,29 @@ export default function CheckoutForm({ id: propId, onClose }) {
         phone_pay_number: formData.guest_phone_no || "",
         phone_pay_name: formData.check_in_guest_name || ""
       }));
-      setRefundModalOpen(true);
+      // the refund is also an entry in Expenses: it needs the account it is paid from
+      api.get("api/expense-accounts", null, true)
+        .then((res) => setRefundAccounts(Array.isArray(res?.data) ? res.data : []))
+        .catch(() => toast.error("Accounts could not be loaded"))
+        .finally(() => setRefundModalOpen(true));
     } else {
       setAcModalOpen(true);
     }
   };
 
   const handleRefundSubmit = async () => {
+    if (refundSaving) return; // a second click must not record the refund twice
+    const choiceError = refundChoiceError(refundAccounts, refundData.expense_account_id, refundData.pay_mode);
+    if (choiceError) {
+      toast.error(choiceError);
+      return;
+    }
+    setRefundSaving(true);
     try {
       const payload = {
         check_in_id: id,
-        ...refundData
+        ...refundData,
+        expense_account_id: refundData.expense_account_id || null
       };
       await api.post("api/refund-reports", payload);
       toast.success("Refund Recorded Successfully");
@@ -1010,7 +1026,9 @@ export default function CheckoutForm({ id: propId, onClose }) {
       setRefundModalOpen(false);
       setAcModalOpen(true); // Now proceed to AC check
     } catch (e) {
-      toast.error("Failed to record refund");
+      if (!e?.response?.data?.message) toast.error("Failed to record refund");
+    } finally {
+      setRefundSaving(false);
     }
   };
 
@@ -2254,8 +2272,8 @@ export default function CheckoutForm({ id: propId, onClose }) {
         <Fade in={refundModalOpen}>
           <Box sx={{
             position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
-            width: 400, bgcolor: '#0e1729', border: '2px solid #28a745', borderRadius: '12px',
-            boxShadow: '0 0 30px rgba(40, 167, 69, 0.3)', p: 0, outline: 'none', overflow: 'hidden'
+            width: 400, maxWidth: '94vw', maxHeight: '94vh', overflowY: 'auto', bgcolor: '#0e1729', border: '2px solid #28a745', borderRadius: '12px',
+            boxShadow: '0 0 30px rgba(40, 167, 69, 0.3)', p: 0, outline: 'none'
           }}>
             <Box sx={{ bgcolor: '#28a745', py: 1.5, px: 3 }}>
               <Typography sx={{ color: '#fff', fontWeight: 'bold', fontSize: '16px' }}>Balance Refund Form</Typography>
@@ -2266,6 +2284,17 @@ export default function CheckoutForm({ id: propId, onClose }) {
                 Guest has an overpaid balance of <b style={{ color: '#ffd700' }}>₹{refundData.refund_amount}</b>. Please record the refund details.
               </Typography>
 
+              {refundAccounts.length > 0 && (
+                <Box sx={{ mb: 2 }}>
+                  <Typography sx={{ color: '#8faac8', fontSize: '11px', mb: 0.5 }}>Account Name:</Typography>
+                  <Select fullWidth size="small" value={refundData.expense_account_id} displayEmpty sx={darkField}
+                    onChange={(e) => { const v = e.target.value; setRefundData(p => ({ ...p, expense_account_id: v, pay_mode: refundModeFor(refundAccounts, v, p.pay_mode) })); }}>
+                    <MenuItem value="" disabled sx={{ fontSize: '13px' }}><em>SELECT ACCOUNT</em></MenuItem>
+                    {refundAccounts.map((a) => <MenuItem key={a.id} value={a.id} sx={{ fontSize: '13px' }}>{a.account_name}</MenuItem>)}
+                  </Select>
+                </Box>
+              )}
+
               <Box sx={{ mb: 2 }}>
                 <Typography sx={{ color: '#8faac8', fontSize: '11px', mb: 0.5 }}>Refund Amount:</Typography>
                 <TextField fullWidth size="small" value={refundData.refund_amount} disabled sx={darkField} />
@@ -2274,10 +2303,8 @@ export default function CheckoutForm({ id: propId, onClose }) {
               <Box sx={{ mb: 2 }}>
                 <Typography sx={{ color: '#8faac8', fontSize: '11px', mb: 0.5 }}>Pay Mode:</Typography>
                 <Select fullWidth size="small" value={refundData.pay_mode || ""} onChange={(e) => setRefundData(p => ({ ...p, pay_mode: e.target.value }))} displayEmpty sx={darkField}>
-                  <MenuItem value="" disabled sx={{ fontSize: '13px' }}><em>SELECT MODE</em></MenuItem>
-                  <MenuItem value="CASH" sx={{ fontSize: '13px' }}>CASH</MenuItem>
-                  <MenuItem value="UPI" sx={{ fontSize: '13px' }}>UPI</MenuItem>
-                  <MenuItem value="CARD" sx={{ fontSize: '13px' }}>CARD</MenuItem>
+                  <MenuItem value="" disabled sx={{ fontSize: '13px' }}><em>{refundAccounts.length > 0 && !refundData.expense_account_id ? 'SELECT ACCOUNT FIRST' : 'SELECT MODE'}</em></MenuItem>
+                  {refundModes(refundAccounts, refundData.expense_account_id).map((m) => <MenuItem key={m} value={m} sx={{ fontSize: '13px' }}>{m}</MenuItem>)}
                 </Select>
               </Box>
 
@@ -2288,7 +2315,7 @@ export default function CheckoutForm({ id: propId, onClose }) {
                     <TextField fullWidth size="small" value={refundData.phone_pay_number} onChange={(e) => setRefundData(p => ({ ...p, phone_pay_number: e.target.value }))} sx={darkField} />
                   </Box>
                   <Box sx={{ mb: 2 }}>
-                    <Typography sx={{ color: '#8faac8', fontSize: '11px', mb: 0.5 }}>Account Name:</Typography>
+                    <Typography sx={{ color: '#8faac8', fontSize: '11px', mb: 0.5 }}>Paid To:</Typography>
                     <TextField fullWidth size="small" value={refundData.phone_pay_name} onChange={(e) => setRefundData(p => ({ ...p, phone_pay_name: e.target.value }))} sx={darkField} />
                   </Box>
                 </>
@@ -2301,7 +2328,7 @@ export default function CheckoutForm({ id: propId, onClose }) {
 
               <Box sx={{ display: 'flex', gap: 2, mt: 4 }}>
                 <Button fullWidth onClick={() => setRefundModalOpen(false)} sx={popBtn('#6b7f8c', { color: '#8faac8', fontWeight: 'bold', textTransform: 'none' })}>Cancel</Button>
-                <Button fullWidth onClick={handleRefundSubmit} variant="contained" sx={popBtn('#00be0d', { bgcolor: '#28a745', fontWeight: 'bold', textTransform: 'none', '&:hover': { bgcolor: '#218838' } })}>Record Refund</Button>
+                <Button fullWidth onClick={handleRefundSubmit} disabled={refundSaving} variant="contained" sx={popBtn('#00be0d', { bgcolor: '#28a745', fontWeight: 'bold', textTransform: 'none', '&:hover': { bgcolor: '#218838' } })}>Record Refund</Button>
               </Box>
             </Box>
           </Box>

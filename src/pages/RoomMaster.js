@@ -366,13 +366,17 @@ export default function RoomMaster() {
 
     // A checked-in guest who was SHIFTED out of this room today: their slot here ends at the shift time
     // (before now) while their stay goes on after today. That guest is no longer in this room.
+    // Shifted on the check-out day itself: known by the shift saved for this date at the slot's end time.
     const isToday = dayRaw.date && dayjs(dayRaw.date).isSame(dayjs(), 'day');
     const nowHms = dayjs().format("HH:mm:ss");
     const shiftedAway = (s) => isToday &&
       s.reservation_details?.status === "Checked-In" &&
       s.end_time && s.end_time !== "23:59:59" && s.end_time < nowHms &&
-      s.reservation_details?.check_out_date &&
-      dayjs(s.reservation_details.check_out_date).isAfter(dayjs(), 'day');
+      ((s.reservation_details?.check_out_date &&
+        dayjs(s.reservation_details.check_out_date).isAfter(dayjs(), 'day')) ||
+        (s.check_in_details?.shift_details || []).some(sd =>
+          sd.shift_date && dayjs(sd.shift_date).isSame(dayjs(), 'day') &&
+          String(sd.shift_time || "").slice(0, 5) === s.end_time.slice(0, 5)));
 
     const activeSlots = dayRaw.slots?.filter(s =>
       s.status &&
@@ -1466,8 +1470,14 @@ export default function RoomMaster() {
                                   : `${actualLeftMarginJoin}px`;
                               }
 
+                              // Guest moved out of THIS room (the last shift is "from this room to another"): the old
+                              // room's bar is only a record, a click does not open the booking sidebar (open it from the new room),
+                              // and it has the checked-out colour: nobody is in this room any more
+                              const shiftRooms = String(latestShiftMessage || "").match(/from\s+(\S+)\s+to\s+(\S+)/i);
+                              const movedOutOfRoom = !!shiftRooms && shiftRooms[1] === String(room.room_number) && shiftRooms[2] !== String(room.room_number);
+
                               // CHECK IN NON AC: its own colour from Masters -> Room Status Icons; none set -> the CHECK IN AC colour
-                              const baseColor = isCheckedIn ? (statusMap[status]?.color || (/NON\s?AC/.test(status) ? statusMap["CHECK IN AC"]?.color : null) || "red") : getBarColor(status);
+                              const baseColor = movedOutOfRoom ? getBarColor("CHECKED-OUT") : isCheckedIn ? (statusMap[status]?.color || (/NON\s?AC/.test(status) ? statusMap["CHECK IN AC"]?.color : null) || "red") : getBarColor(status);
 
                               // Shift bar detection: either ROOM SHIFT status, or a check-in bar that has relevant shift_details for THIS room
                               const hasShiftDetails = relevantShiftDetails.length > 0;
@@ -1489,12 +1499,7 @@ export default function RoomMaster() {
                                 return String(m[2]) === String(room.room_number) ? `From ${m[1]}` : `To ${m[2]}`;
                               })();
 
-                              // Guest moved out of THIS room (the last shift is "from this room to another"): the old
-                              // room's bar is only a record, a click does not open the booking sidebar (open it from the new room)
-                              const shiftRooms = String(latestShiftMessage || "").match(/from\s+(\S+)\s+to\s+(\S+)/i);
-                              const movedOutOfRoom = !!shiftRooms && shiftRooms[1] === String(room.room_number) && shiftRooms[2] !== String(room.room_number);
-
-                              const isBlinkingBar = isCheckoutBlinking(slot, now, isShortStaySlot(slot) ? 2880 : blinkingMinutes);
+                              const isBlinkingBar = !movedOutOfRoom && isCheckoutBlinking(slot, now, isShortStaySlot(slot) ? 2880 : blinkingMinutes);
                               // another stay is drawn on top of this bar from the same point: show this name on the right
                               const nameOnRight = !isMulti && isBehindSameStartBar(sIdx);
 
